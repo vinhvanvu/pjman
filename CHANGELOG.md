@@ -2,6 +2,22 @@
 
 Every release, derived from the record: one line per change shipped, in the words the change was written in.
 
+## 0.12.0 — 2026-11-28
+
+### Changed
+
+- **Nested milestones**: A milestone under a milestone reads as a stage of its parent, not as one more milestone in every list (change:nested-milestones)
+- **Milestones in dependency order**: A milestone's stages and children listed in the order the work can run: what they depend on first, the roadmap's sequence where it says more (change:milestone-order)
+- **Store first, surfaces opt-in**: pjman runs on the store alone by default; the dashboard and the dock are opted into at init or with pjman configure (change:store-first-surfaces)
+- **Unused short form**: isShortForm in refs.ts is called by nothing (change:unused-short-form)
+
+### Fixed
+
+- **Childless milestone progress**: A milestone with no children counts as one piece of work, so a done one reads 100% (change:childless-milestone-progress)
+- **Unlocked store writes**: merge, code, person, tie and review --run/--read write and commit without the store lock (change:unlocked-writes)
+- **Sync holds the lock**: sync entire holds the store lock across Entire calls, so slow Entire starves hook writes and outlives the 120s hung limit (change:sync-lock-wait)
+- **Stale query index**: pjman query answers from index.db, built once and never refreshed, beside a second live index nothing else reads (change:stale-query-index)
+
 ## 0.11.0 — 2026-11-22
 
 ### Changed
