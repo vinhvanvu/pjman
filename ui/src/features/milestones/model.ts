@@ -18,6 +18,9 @@ type Child = ChangeContext['children'][number];
 export interface ChildView {
   key: string;
   name: string;
+  gist?: string;
+  /** `bug` for a reported fault, as the row says. */
+  kind?: string;
   status: string;
   /** Done or dropped: behind the work, folded. */
   behind: boolean;
@@ -58,6 +61,8 @@ export function childrenInOrder(
     return {
       key: c.key,
       name: c.name ?? r?.name ?? c.gist ?? r?.gist ?? short(c.key),
+      gist: c.gist ?? r?.gist,
+      kind: r?.kind,
       status,
       behind: BEHIND.has(status),
       live: on.has(c.key) || !!r?.live,
@@ -221,11 +226,13 @@ export function milestoneBar(
 }
 
 /** The frame a session works inside (decision milestone-leads-the-dock): the last change it bound that is a milestone
- *  and is the shown change or stands above it. */
+ *  and is the shown change or stands above it. With `own`, the dock's rule (change:milestone-dock): bound or not, a
+ *  change under a milestone is framed by it, and a milestone shown frames itself. */
 export function frameOf(
   binds: readonly string[],
   shown: string | undefined,
   rows: ReadonlyMap<string, Pick<ChangeRow, 'key' | 'parent' | 'kind'>>,
+  own = false,
 ): string | undefined {
   if (!shown) return undefined;
   for (const b of binds.toReversed()) {
@@ -234,7 +241,10 @@ export function frameOf(
     if (b === shown) return b;
     for (let k: string | undefined = rows.get(shown)?.parent; k; k = rows.get(k)?.parent) if (k === b) return b;
   }
-  return undefined;
+  if (!own) return undefined;
+  if (rows.get(shown)?.kind === 'milestone') return shown;
+  const parent = rows.get(shown)?.parent;
+  return parent && rows.get(parent)?.kind === 'milestone' ? parent : undefined;
 }
 
 /** One milestone as the index lists it. */

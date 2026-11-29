@@ -94,10 +94,11 @@ export function SessionTree({
   // The hold begins once the lanes are read, so a page opened on a pick does not hold an empty row
   const { shown: chips } = useHeldList(live, isViewing && lanes.isSuccess, chipKey);
   // the frame (decision milestone-leads-the-dock): the last milestone the session bound that stands over the shown
-  // change; the body is then the milestone's tree with the shown child open, read against the product's rows
+  // change; the body is then the milestone's tree with the shown child open, read against the product's rows. Docked,
+  // the shown change's own milestone frames it, bound or not (change:milestone-dock)
   const roadmap = useScope({ lens: 'roadmap', node: session.product, done: true }, !!session.product);
   const rows = new Map((roadmap.data?.changes ?? []).map((r) => [r.key, r]));
-  const frameKey = frameOf(session.binds, shown, rows);
+  const frameKey = frameOf(session.binds, shown, rows, !wide);
   const subject = frameKey ?? shown;
   const scope = useScope({ lens: 'feature', node: subject }, !!subject);
   // the shown change's record, never the one before it while this one loads
@@ -248,6 +249,38 @@ export function SessionTree({
         held={hold.held}
       />
     ) : undefined;
+  // docked, the children as change cards (change:milestone-dock). The change in work is the session's focus when it is
+  // a child of the milestone still ahead; the now lines sit in its card while it is the open one, else under the list
+  const focusRow = focus ? rows.get(focus) : undefined;
+  const inWork =
+    frameKey && focusRow?.parent === frameKey && !['done', 'dropped'].includes(focusRow.status ?? '')
+      ? focusRow
+      : undefined;
+  const nowInCard = !!inWork && frame?.open === inWork.key;
+  const dockSlot =
+    ctx && frame
+      ? (now: React.ReactNode) => (
+          <>
+            <MilestoneChildren
+              ctx={ctx}
+              lens={lens}
+              mode={mode}
+              wide={false}
+              frame={frame}
+              working={session.working}
+              decide={decide}
+              actor={actor}
+              linked={decision}
+              onLink={setDecision}
+              moment={at}
+              held={hold.held}
+              cards
+              now={nowInCard ? now : undefined}
+            />
+            {!nowInCard && now}
+          </>
+        )
+      : undefined;
   const body = ctx ? (
     <ChangeTree
       key={subject}
@@ -310,7 +343,8 @@ export function SessionTree({
           session={session}
           lens={lens}
           banner={viewingBanner || undefined}
-          milestoneSlot={milestoneSlot}
+          milestoneSlot={dockSlot}
+          inWork={inWork}
           waitingBeneath={frame ? waitingBeneath : undefined}
           working={session.working && !isViewing}
           arrivals={arrivals}

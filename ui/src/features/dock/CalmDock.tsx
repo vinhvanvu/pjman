@@ -10,7 +10,8 @@ import { AlertTriangle, Check, ChevronRight, FileText, Link2 } from 'lucide-reac
 import { m } from 'motion/react';
 import { useState } from 'react';
 import { CopyKey } from '@/components/links/CopyKey';
-import type { ChangeContext, Lens, RailRowKind, SessionFacts, WaitingDecision } from '@/data/contract';
+import type { ChangeContext, ChangeRow, Lens, RailRowKind, SessionFacts, WaitingDecision } from '@/data/contract';
+import { Ring } from '@/components/stats/Ring';
 import { type useDecideAction, useRail } from '@/data/queries';
 import { KeyText } from '@/components/chips/Chip';
 import { fromRow, fromWaiting } from '@/components/decisions/model';
@@ -28,6 +29,7 @@ import {
   bandOf,
   type Band,
   type BandTone,
+  inWorkBand,
   planRead,
   shownSessionWords,
   sourcePlace,
@@ -97,8 +99,12 @@ export interface CalmDockProps {
   lens: Lens;
   /** The person views a change that is not the session's focus: the banner naming where the session is. */
   banner?: React.ReactNode;
-  /** A milestone's children, drawn where a change has its plan (decision milestone-detail/children-in-order). */
-  milestoneSlot?: React.ReactNode;
+  /** A milestone's children, drawn where a change has its plan (decision milestone-detail/children-in-order); as a
+   *  function, handed the now lines to draw inside the child in work (change:milestone-dock). */
+  milestoneSlot?: React.ReactNode | ((now: React.ReactNode) => React.ReactNode);
+  /** The change the session works under the milestone shown (change:milestone-dock): the band names it and its step,
+   *  and the now lines read it. */
+  inWork?: Pick<ChangeRow, 'key' | 'name' | 'status' | 'waiting' | 'plan' | 'step' | 'blockedOn'>;
   waitingBeneath?: readonly WaitingDecision[];
   /** The session works the shown change now (not a look at another one). */
   working: boolean;
@@ -121,6 +127,7 @@ export function CalmDock({
   lens,
   banner,
   milestoneSlot,
+  inWork,
   waitingBeneath = NO_WAITING,
   working,
   arrivals,
@@ -133,20 +140,46 @@ export function CalmDock({
   host,
 }: CalmDockProps) {
   const c = ctx.change;
-  const now = <Now change={c.key} plan={ctx.plan} session={session} working={working} moment={moment} />;
+  // the now lines read the change in work; its plan is not read here, so a step write names its number
+  const now = (
+    <Now
+      change={inWork?.key ?? c.key}
+      plan={inWork ? [] : ctx.plan}
+      session={session}
+      working={working}
+      moment={moment}
+    />
+  );
   const milestone = c.data.kind === 'milestone';
   const beneath = waitingBeneath.filter((d) => d.change !== c.key).map(fromWaiting);
-  const decisions = [...ctx.decisions.map((d) => fromRow(d, c.key)), ...beneath];
-  const waiting = decisions.filter((d) => d.status === 'proposed').length;
-  const band = bandOf({
-    status: c.status,
-    waiting,
-    working,
-    started: session.started,
-    last: session.last,
-    shipped: shippedWords(ctx),
-    blockedOn: ctx.sections['Blocked on'],
-  });
+  const all = [...ctx.decisions.map((d) => fromRow(d, c.key)), ...beneath];
+  const waiting = all.filter((d) => d.status === 'proposed').length;
+  // as cards, a child's waits are drawn inside its card; the top keeps the milestone's own and those deeper down
+  // the done and dropped fold into rows that draw no decisions, so their waits stay at the top
+  const inCards = new Set(
+    typeof milestoneSlot === 'function'
+      ? ctx.children.filter((k) => k.status !== 'done' && k.status !== 'dropped').map((k) => k.key)
+      : [],
+  );
+  const decisions = all.filter((d) => !inCards.has(d.change));
+  const band = inWork
+    ? inWorkBand(inWork, {
+        status: inWork.status,
+        waiting: inWork.waiting,
+        working,
+        started: session.started,
+        last: session.last,
+        blockedOn: inWork.blockedOn,
+      })
+    : bandOf({
+        status: c.status,
+        waiting,
+        working,
+        started: session.started,
+        last: session.last,
+        shipped: shippedWords(ctx),
+        blockedOn: ctx.sections['Blocked on'],
+      });
   const kind = c.data.kind === 'bug' ? 'bug' : milestone ? 'milestone' : 'change';
   const shown = shownSessionWords(session.started, session.prompted);
   return (
@@ -154,7 +187,11 @@ export function CalmDock({
       <section aria-label="Where the change stands" className="flex flex-col gap-[22px]">
         <StateBand band={band} arrival={arrivals?.status?.seq} statusWash={statusTone(c.status).wash} />
         {banner}
-        <div className="flex flex-col gap-1.5">
+        <div className={cn('flex flex-col gap-1.5', milestone && 'relative min-h-16 pl-[78px]')}>
+          {milestone && <MilestoneRing ctx={ctx} />}
+          {milestone && (
+            <span className="text-[11px] font-semibold tracking-[.07em] text-ink-faint uppercase">milestone</span>
+          )}
           <h1 className="text-[20px] leading-[1.3] font-semibold tracking-tight">{c.name ?? c.gist ?? short(c.key)}</h1>
           {c.name && c.gist && c.gist !== c.name && (
             <p className="text-[13.5px] leading-normal text-ink-muted">{c.gist}</p>
@@ -166,7 +203,7 @@ export function CalmDock({
         </div>
       </section>
 
-      {waiting > 0 && (
+      {decisions.some((d) => d.status === 'proposed') && (
         <section aria-label="Decisions waiting on you">
           <DecisionGroup
             decisions={decisions}
@@ -187,8 +224,14 @@ export function CalmDock({
 
       {milestone ? (
         <div className="flex flex-col gap-3">
-          {milestoneSlot}
-          {now}
+          {typeof milestoneSlot === 'function' ? (
+            milestoneSlot(now)
+          ) : (
+            <>
+              {milestoneSlot}
+              {now}
+            </>
+          )}
         </div>
       ) : (
         <Plan ctx={ctx} working={working} now={now} />
@@ -229,6 +272,19 @@ export function CalmDock({
   );
 }
 
+/** The milestone's ring (change:milestone-dock): its changes done over those not dropped, the ratio inside. */
+function MilestoneRing({ ctx }: { ctx: ChangeContext }) {
+  const counted = ctx.children.filter((k) => k.status !== 'dropped');
+  const done = counted.filter((k) => k.status === 'done').length;
+  return (
+    <Ring done={done} total={counted.length} size={64} stroke={5} className="absolute top-0 left-0">
+      <span className="text-[15px] font-semibold tabular-nums">
+        {done}/{counted.length}
+      </span>
+    </Ring>
+  );
+}
+
 /** The band: edge to edge under the top bar, its mark on the column's edge, the word in the status's colour and the
  *  aside at the right. A write to the status washes it. */
 function StateBand({ band, arrival, statusWash }: { band: Band; arrival?: number; statusWash: string }) {
@@ -237,7 +293,9 @@ function StateBand({ band, arrival, statusWash }: { band: Band; arrival?: number
     <div role="status" className={cn('relative -mx-5 flex items-center gap-2.5 border-b px-5 py-[13px]', t.ground)}>
       <Wash arrival={arrival} className={cn(statusWash, 'inset-0')} />
       <Mark band={band} className={t.mark} />
-      <span className={cn('relative text-[15px] font-semibold tracking-[-0.005em]', t.text)}>{band.word}</span>
+      <span className={cn('relative min-w-0 truncate text-[15px] font-semibold tracking-[-0.005em]', t.text)}>
+        {band.word}
+      </span>
       {band.aside && (
         <span
           className={cn(
