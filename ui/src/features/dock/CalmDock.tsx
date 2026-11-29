@@ -155,7 +155,12 @@ export function CalmDock({
   const all = [...ctx.decisions.map((d) => fromRow(d, c.key)), ...beneath];
   const waiting = all.filter((d) => d.status === 'proposed').length;
   // as cards, a child's waits are drawn inside its card; the top keeps the milestone's own and those deeper down
-  const inCards = typeof milestoneSlot === 'function' ? new Set(ctx.children.map((k) => k.key)) : new Set<string>();
+  // the done and dropped fold into rows that draw no decisions, so their waits stay at the top
+  const inCards = new Set(
+    typeof milestoneSlot === 'function'
+      ? ctx.children.filter((k) => k.status !== 'done' && k.status !== 'dropped').map((k) => k.key)
+      : [],
+  );
   const decisions = all.filter((d) => !inCards.has(d.change));
   const band = inWork
     ? inWorkBand(inWork, {
