@@ -249,29 +249,38 @@ export function SessionTree({
         held={hold.held}
       />
     ) : undefined;
-  // docked, the children as change cards, the now lines inside the child in work (change:milestone-dock)
+  // docked, the children as change cards (change:milestone-dock). The change in work is the session's focus when it is
+  // a child of the milestone still ahead; the now lines sit in its card while it is the open one, else under the list
+  const focusRow = focus ? rows.get(focus) : undefined;
+  const inWork =
+    frameKey && focusRow?.parent === frameKey && !['done', 'dropped'].includes(focusRow.status ?? '')
+      ? focusRow
+      : undefined;
+  const nowInCard = !!inWork && frame?.open === inWork.key;
   const dockSlot =
     ctx && frame
       ? (now: React.ReactNode) => (
-          <MilestoneChildren
-            ctx={ctx}
-            lens={lens}
-            mode={mode}
-            wide={false}
-            frame={frame}
-            working={session.working}
-            decide={decide}
-            actor={actor}
-            linked={decision}
-            onLink={setDecision}
-            moment={at}
-            held={hold.held}
-            cards
-            now={frame.open ? now : undefined}
-          />
+          <>
+            <MilestoneChildren
+              ctx={ctx}
+              lens={lens}
+              mode={mode}
+              wide={false}
+              frame={frame}
+              working={session.working}
+              decide={decide}
+              actor={actor}
+              linked={decision}
+              onLink={setDecision}
+              moment={at}
+              held={hold.held}
+              cards
+              now={nowInCard ? now : undefined}
+            />
+            {!nowInCard && now}
+          </>
         )
       : undefined;
-  const inWork = frame?.open ? rows.get(frame.open) : undefined;
   const body = ctx ? (
     <ChangeTree
       key={subject}
@@ -336,6 +345,7 @@ export function SessionTree({
           banner={viewingBanner || undefined}
           milestoneSlot={dockSlot}
           inWork={inWork}
+          waitingBeneath={frame ? waitingBeneath : undefined}
           working={session.working && !isViewing}
           arrivals={arrivals}
           moment={at}

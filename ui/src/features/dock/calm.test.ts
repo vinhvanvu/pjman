@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ChangeContext, RailRow } from '@/data/contract';
-import { bandOf, planRead, shownSessionWords, sourcePlace, sourcesRead, writeWords } from './calm';
+import { bandOf, inWorkBand, planRead, shownSessionWords, sourcePlace, sourcesRead, writeWords } from './calm';
 
 const NOW = Date.parse('2026-11-11T12:00:00Z');
 const minsAgo = (m: number) => new Date(NOW - m * 60_000).toISOString();
@@ -8,6 +8,21 @@ type Step = ChangeContext['plan'][number];
 const step = (text: string, state: Step['state']): Step => ({ text, state });
 type Source = ChangeContext['sources'][number];
 const src = (key: string, url?: string): Source => ({ key, relation: 'links', url });
+
+describe('inWorkBand', () => {
+  it('names the change in work and its step, in its state', () => {
+    const b = inWorkBand(
+      { name: 'Duplicate slugify', step: { n: 1 }, plan: { total: 2 } },
+      { status: 'active', waiting: 0, working: false, last: minsAgo(2) },
+      NOW,
+    );
+    expect(b).toMatchObject({ word: 'Duplicate slugify', aside: 'step 1 of 2 · stopped 2 min ago', tone: 'active' });
+  });
+  it('keeps what waits in the tone and the aside', () => {
+    const b = inWorkBand({ name: 'Duplicate slugify' }, { status: 'active', waiting: 1, working: false }, NOW);
+    expect(b).toMatchObject({ word: 'Duplicate slugify', aside: '1 decision', tone: 'waits' });
+  });
+});
 
 describe('bandOf', () => {
   it('reads done as the one solid band, with the release it shipped in', () => {

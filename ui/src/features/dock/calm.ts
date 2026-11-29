@@ -100,6 +100,18 @@ export function bandOf(i: BandInput, now = Date.now()): Band {
   };
 }
 
+/** The band over a milestone (change:milestone-dock): the state of the change the session works under it, named by
+ *  that change, with its step before the session's words. */
+export function inWorkBand(
+  w: { name?: string; step?: { n: number }; plan?: { total: number } },
+  i: BandInput,
+  now = Date.now(),
+): Band {
+  const band = bandOf(i, now);
+  const step = w.step && w.plan?.total ? `step ${w.step.n} of ${w.plan.total}` : '';
+  return { ...band, word: w.name ?? band.word, aside: [step, band.aside].filter(Boolean).join(' · ') };
+}
+
 type Step = ChangeContext['plan'][number];
 
 export interface PlanRead {
