@@ -44,6 +44,8 @@ export function MilestoneChildren({
   onLink,
   moment,
   held = false,
+  cards = false,
+  now,
 }: {
   ctx: ChangeContext;
   lens: Lens;
@@ -58,7 +60,12 @@ export function MilestoneChildren({
   onLink?: (key: string | undefined) => void;
   moment?: string;
   held?: boolean;
+  /** The dock (change:milestone-dock): each child the change card at its card depth, its waits inside it. */
+  cards?: boolean;
+  /** What the session is doing now, drawn inside the open child. */
+  now?: React.ReactNode;
 }) {
+  const decisions = { lens, wide, decide, actor, linked, onLink, moment, held };
   const [behindOpen, setBehindOpen] = useState(false);
   const list = childrenInOrder(ctx.children, frame.rows, frame.sessions, frame.waiting);
   const open = list.some((c) => c.key === frame.open && !c.behind) ? frame.open : undefined;
@@ -69,7 +76,7 @@ export function MilestoneChildren({
       {list.length > 0 && (
         <SegmentBar segments={childSegments(list, open)} label={`Children: ${childrenHead(list)}`} working={working} />
       )}
-      <div className="flex flex-col">
+      <div className={cn('flex flex-col', cards && 'gap-1.5')}>
         {fold.sum && (
           <button
             type="button"
@@ -101,7 +108,11 @@ export function MilestoneChildren({
               onLink={onLink}
               moment={moment}
               held={held}
+              cards={cards}
+              now={now}
             />
+          ) : cards ? (
+            <ChildCard key={c.key} child={c} frame={frame} next={c.key === fold.next} {...decisions} />
           ) : (
             <ChildRow
               key={c.key}
@@ -197,8 +208,131 @@ function ChildRow({
   );
 }
 
+function BugTag() {
+  return (
+    <span
+      className={cn(
+        'shrink-0 rounded-[4px] border border-current/40 px-1 text-[10.5px] leading-[16px] font-semibold',
+        TONE.alarm.text,
+      )}
+    >
+      bug
+    </span>
+  );
+}
+
+/** One child as the change card at its card depth, the dock's (change:milestone-dock; decision
+ *  feature-detail/change-at-three-depths): the row (status dot, name, a bug's tag, status word, an amber dot when a
+ *  decision waits, a blocked one's reason, next, when it last moved), its steps bar with the count, the step the work
+ *  stands on in two lines at most, and the decisions waiting on it, as cards, inside it. */
+function ChildCard({
+  child: c,
+  frame,
+  next,
+  lens,
+  wide,
+  decide,
+  actor,
+  linked,
+  onLink,
+  moment,
+  held = false,
+}: {
+  child: ChildView;
+  frame: MilestoneFrame;
+  next: boolean;
+  lens: Lens;
+  wide: boolean;
+  decide?: DecideAction;
+  actor?: string;
+  linked?: string;
+  onLink?: (key: string | undefined) => void;
+  moment?: string;
+  held?: boolean;
+}) {
+  const tone = statusTone(c.status);
+  const segments = stepSegments(c);
+  const waiting = frame.waiting.filter((d) => d.change === c.key).map(fromWaiting);
+  const name = <span className="min-w-0 flex-1 truncate font-semibold">{c.name}</span>;
+  return (
+    <div className="flex flex-col gap-1.5 rounded-card border border-line bg-surface px-3 py-2.5 hover:border-line-strong">
+      <div className="flex min-h-[24px] items-center gap-2 text-body">
+        {c.live ? (
+          <Pulse className="size-2" />
+        ) : (
+          <span aria-hidden="true" className={cn('size-2 shrink-0 rounded-full', tone.bg)} />
+        )}
+        {frame.onPick ? (
+          <button
+            type="button"
+            onClick={() => frame.onPick!(c.key)}
+            className="flex min-w-0 flex-1 items-center text-left hover:text-primary"
+            title={`Look at ${c.name}`}
+          >
+            {name}
+          </button>
+        ) : (
+          <NodeLink
+            to={c.key}
+            lens={lens}
+            mode="select"
+            className="flex min-w-0 flex-1 items-center hover:text-primary"
+          >
+            {name}
+          </NodeLink>
+        )}
+        {c.kind === 'bug' && <BugTag />}
+        <span className={cn('shrink-0 text-meta font-medium', tone.text)}>{c.status}</span>
+        {c.waits > 0 && (
+          <span aria-label="a decision waits on you" className={cn('size-1.5 shrink-0 rounded-full', TONE.waits.bg)} />
+        )}
+        {next && (
+          <span className="shrink-0 text-[10.5px] font-semibold tracking-[.05em] text-primary uppercase">next</span>
+        )}
+        {c.moved && <span className="ml-auto shrink-0 text-[11px] text-ink-faint">{agoWords(c.moved)}</span>}
+      </div>
+      {segments.length > 0 && (
+        <div className="flex items-center gap-2">
+          <div className="min-w-0 flex-1">
+            <SegmentBar segments={segments} label={`Plan: ${c.plan!.done} of ${c.plan!.total} steps done`} />
+          </div>
+          <span className="shrink-0 text-[11px] text-ink-faint tabular-nums">
+            {c.plan!.done} of {c.plan!.total}
+          </span>
+        </div>
+      )}
+      {c.blockedOn ? (
+        <p className={cn('line-clamp-2 text-[12.5px] leading-[1.45]', TONE.alarm.text)} title={c.blockedOn}>
+          waits on {c.blockedOn}
+        </p>
+      ) : (
+        c.step && (
+          <p className="line-clamp-2 text-[12.5px] leading-[1.45] text-ink-muted">
+            <span className="font-medium text-ink">{c.step.n}.</span> {c.step.text}
+          </p>
+        )
+      )}
+      {waiting.length > 0 && (
+        <DecisionGroup
+          decisions={waiting}
+          lens={lens}
+          where="session"
+          actor={actor}
+          wide={wide}
+          linked={linked}
+          onLink={onLink}
+          onDecide={decide}
+          moment={moment}
+          held={held}
+        />
+      )}
+    </div>
+  );
+}
+
 /** The child in work, opened in place: its row with the way to its page, its steps bar, the step the work stands on
- *  with its note, and the decisions waiting on it as cards. */
+ *  with its note, and the decisions waiting on it as cards. In the dock, the same card opened out: its gist, and what
+ *  the session does now beneath the step. */
 function OpenChild({
   child: c,
   lens,
@@ -211,6 +345,8 @@ function OpenChild({
   onLink,
   moment,
   held,
+  cards = false,
+  now,
 }: {
   child: ChildView;
   lens: Lens;
@@ -223,11 +359,18 @@ function OpenChild({
   onLink?: (key: string | undefined) => void;
   moment?: string;
   held: boolean;
+  cards?: boolean;
+  now?: React.ReactNode;
 }) {
   const segments = stepSegments(c);
   const waiting = frame.waiting.filter((d) => d.change === c.key).map(fromWaiting);
   return (
-    <div className="-mx-2 my-1 flex flex-col gap-2 rounded-card bg-raised px-3 py-2.5">
+    <div
+      className={cn(
+        'flex flex-col gap-2 rounded-card bg-raised px-3 py-2.5',
+        cards ? 'border border-primary/40' : '-mx-2 my-1',
+      )}
+    >
       <div className="flex min-h-[28px] items-center gap-2 text-body">
         {c.live ? (
           <Pulse className="size-2" />
@@ -235,6 +378,7 @@ function OpenChild({
           <span aria-hidden="true" className={cn('size-2 shrink-0 rounded-full', statusTone(c.status).bg)} />
         )}
         <span className="min-w-0 flex-1 truncate font-semibold">{c.name}</span>
+        {cards && c.kind === 'bug' && <BugTag />}
         <span className={cn('shrink-0 text-meta', c.live ? cn('font-medium', TONE.live.text) : 'text-ink-faint')}>
           {c.live ? 'on now' : 'in work'}
         </span>
@@ -248,6 +392,7 @@ function OpenChild({
           <ChevronRight className="size-3" aria-hidden="true" />
         </NodeLink>
       </div>
+      {cards && c.gist && c.gist !== c.name && <p className="text-[12.5px] leading-normal text-ink-muted">{c.gist}</p>}
       {segments.length > 0 && (
         <SegmentBar
           segments={segments}
@@ -273,6 +418,7 @@ function OpenChild({
         </div>
       )}
       {!c.step && !segments.length && <span className="text-xs text-ink-faint">no steps yet</span>}
+      {now && <div className={c.step ? 'pl-7' : undefined}>{now}</div>}
       {waiting.length > 0 && (
         <DecisionGroup
           decisions={waiting}

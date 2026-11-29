@@ -211,6 +211,13 @@ describe('what is beneath a milestone', () => {
     expect(frameOf(['change:p/a'], 'change:p/a', rows)).toBeUndefined();
     expect(frameOf([], 'change:p/g', rows)).toBeUndefined();
   });
+  it("frames the dock by the shown change's own milestone, bound or not", () => {
+    expect(frameOf([], 'change:p/a', rows, true)).toBe('change:p/m');
+    expect(frameOf([], 'change:p/m', rows, true)).toBe('change:p/m');
+    expect(frameOf([], 'change:p/x', rows, true)).toBeUndefined();
+    // a milestone the session bound over it still frames it first
+    expect(frameOf(['change:p/m'], 'change:p/g', rows, true)).toBe('change:p/m');
+  });
 });
 
 describe('the index', () => {

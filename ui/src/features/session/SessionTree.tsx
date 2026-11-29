@@ -94,10 +94,11 @@ export function SessionTree({
   // The hold begins once the lanes are read, so a page opened on a pick does not hold an empty row
   const { shown: chips } = useHeldList(live, isViewing && lanes.isSuccess, chipKey);
   // the frame (decision milestone-leads-the-dock): the last milestone the session bound that stands over the shown
-  // change; the body is then the milestone's tree with the shown child open, read against the product's rows
+  // change; the body is then the milestone's tree with the shown child open, read against the product's rows. Docked,
+  // the shown change's own milestone frames it, bound or not (change:milestone-dock)
   const roadmap = useScope({ lens: 'roadmap', node: session.product, done: true }, !!session.product);
   const rows = new Map((roadmap.data?.changes ?? []).map((r) => [r.key, r]));
-  const frameKey = frameOf(session.binds, shown, rows);
+  const frameKey = frameOf(session.binds, shown, rows, !wide);
   const subject = frameKey ?? shown;
   const scope = useScope({ lens: 'feature', node: subject }, !!subject);
   // the shown change's record, never the one before it while this one loads
@@ -248,6 +249,29 @@ export function SessionTree({
         held={hold.held}
       />
     ) : undefined;
+  // docked, the children as change cards, the now lines inside the child in work (change:milestone-dock)
+  const dockSlot =
+    ctx && frame
+      ? (now: React.ReactNode) => (
+          <MilestoneChildren
+            ctx={ctx}
+            lens={lens}
+            mode={mode}
+            wide={false}
+            frame={frame}
+            working={session.working}
+            decide={decide}
+            actor={actor}
+            linked={decision}
+            onLink={setDecision}
+            moment={at}
+            held={hold.held}
+            cards
+            now={frame.open ? now : undefined}
+          />
+        )
+      : undefined;
+  const inWork = frame?.open ? rows.get(frame.open) : undefined;
   const body = ctx ? (
     <ChangeTree
       key={subject}
@@ -310,8 +334,8 @@ export function SessionTree({
           session={session}
           lens={lens}
           banner={viewingBanner || undefined}
-          milestoneSlot={milestoneSlot}
-          waitingBeneath={frame ? waitingBeneath : undefined}
+          milestoneSlot={dockSlot}
+          inWork={inWork}
           working={session.working && !isViewing}
           arrivals={arrivals}
           moment={at}
