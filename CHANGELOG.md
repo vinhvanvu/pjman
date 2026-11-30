@@ -2,6 +2,12 @@
 
 Every release, derived from the record: one line per change shipped, in the words the change was written in.
 
+## 0.13.0 — 2026-11-30
+
+### Changed
+
+- **Milestone dock**: The dock follows a milestone: its progress toward done beside the change the session is on now (change:milestone-dock)
+
 ## 0.12.0 — 2026-11-28
 
 ### Changed
