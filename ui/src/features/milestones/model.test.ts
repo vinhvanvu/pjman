@@ -87,7 +87,7 @@ describe('the children as the plan', () => {
     const list = childrenInOrder(children, rows);
     expect(childrenHead(list, 'change:p/b', 'change:p/c')).toBe('1 of 3 done · the one in work open · next: c');
     expect(childSegments(list, 'change:p/b')).toEqual(['done', 'on', 'open']);
-    const mixed = ['open', 'done', 'blocked', 'review', 'done', 'active', 'planning', 'dropped'].map(
+    const mixed = ['open', 'done', 'blocked', 'review', 'done', 'active', 'planning', 'dropped', 'open'].map(
       (s, i) => childrenInOrder([child(String(i), s)], new Map())[0]!,
     );
     expect(childSegments(mixed, 'change:p/0')).toEqual([
@@ -98,6 +98,7 @@ describe('the children as the plan', () => {
       'active',
       'planning',
       'blocked',
+      'open',
     ]);
     expect(childrenHead(childrenInOrder([child('a', 'done')], new Map()))).toBe('1 of 1 done · every child done');
   });
