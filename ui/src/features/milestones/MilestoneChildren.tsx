@@ -70,11 +70,12 @@ export function MilestoneChildren({
   const list = childrenInOrder(ctx.children, frame.rows, frame.sessions, frame.waiting);
   const open = list.some((c) => c.key === frame.open && !c.behind) ? frame.open : undefined;
   const fold = childrenFold(list, open);
+  const segments = childSegments(list, open);
   return (
     <section className="flex flex-col gap-2.5">
       <Head label="Children" sum={childrenHead(list, open, fold.next)} />
-      {list.length > 0 && (
-        <SegmentBar segments={childSegments(list, open)} label={`Children: ${childrenHead(list)}`} working={working} />
+      {segments.length > 0 && (
+        <SegmentBar segments={segments} label={`Children: ${childrenHead(list)}`} working={working} />
       )}
       <div className={cn('flex flex-col', cards && 'gap-1.5')}>
         {fold.sum && (
