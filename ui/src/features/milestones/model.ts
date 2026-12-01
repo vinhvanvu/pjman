@@ -125,9 +125,16 @@ export function childrenHead(list: readonly ChildView[], open?: string, next?: s
     .join(' · ');
 }
 
-/** A segment a child, in order: done, the one in work in the lane's colour, blocked, review, open. */
+/** A segment a child, sorted by state as the step bars are (decision children-bar-sorted/bar-order): done, the one in
+ *  work in the lane's colour, review, active, planning, blocked, open; the list's order within a state; dropped left
+ *  out, as the head's count leaves them. */
+const FILL = ['done', 'on', 'review', 'active', 'planning', 'blocked'];
+const rank = (s: string) => (FILL.includes(s) ? FILL.indexOf(s) : FILL.length);
 export const childSegments = (list: readonly ChildView[], open?: string): string[] =>
-  list.map((c) => (c.key === open && !c.behind ? 'on' : c.status));
+  list
+    .filter((c) => c.status !== 'dropped')
+    .map((c) => (c.key === open && !c.behind ? 'on' : c.status))
+    .toSorted((a, b) => rank(a) - rank(b));
 
 /** The open child's steps bar, from the row's progress and the step the work stands on: the done segments, then the one
  *  on when the step is active, then the rest open (change:step-bar-in-order: by count alone, since the step's number
