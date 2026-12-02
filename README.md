@@ -1,8 +1,8 @@
 # pjman
 
-pjman is a command-line tool and a Claude Code plugin. It keeps a record of your product work in a store: Markdown files in a git repository on your machine.
+pjman is a CLI for coding agents. It records your product's changes, decisions and sources against a map of its features, so each session starts with the history of the part it is working on. Under the hood, it's Markdown files in a local git repository.
 
-The agent reads the store at the start of each session and writes to it through the `pjman` command, so a new session starts from what earlier sessions recorded. A local dashboard shows the same files. pjman needs no account.
+It comes with a Claude Code plugin. The agent reads the store at the start of each session and writes to it through the `pjman` command. A local dashboard shows the same files. pjman needs no account.
 
 The records link to each other, so the store is a graph. A change knows the part of the map it changes, the decisions made on it, and the tickets and sessions behind it. A capability knows the files of code that implement it. A person knows the accounts they hold, their stakes on the map and their parts in the work. The links also cross the tree drawn below: one file can implement several capabilities, and one session or ticket can belong to several changes. The store holds these records:
 
