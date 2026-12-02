@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { readUserConfig, surfacesReach, type Surfaces } from '../store/config.js';
 
-export const BRIEF = `# pjman — the project's record, kept by agents
+export const BRIEF = `# pjman — a CLI for coding agents
 
 pjman is a CLI for coding agents. It records your product's changes, decisions and sources against a map of its features, so each session starts with the history of the part it is working on. Under the hood, it's Markdown files in a local git repository.
 Its records: changes (units of work), decisions (what was chosen and why), sources (tickets, PRs, branches, docs,

@@ -1155,7 +1155,7 @@ const commandsOf = (e: Entity): string[] =>
 export function overview(): string {
   const width = Math.max(...COMMANDS.map((c) => c.name.length)) + 2;
   const lines = [
-    "pjman — the project's record, kept by agents: changes, decisions, the product tree, sessions",
+    'pjman — a CLI for coding agents: the history of each part of your product, for every session',
     '',
     'usage: pjman <command> [<args>] [<flags>]   ·   pjman help <entity|command> for one in full',
     '',
