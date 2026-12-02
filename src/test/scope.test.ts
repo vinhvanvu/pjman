@@ -322,7 +322,7 @@ test('bugs: one home at the severity level, counts roll up with the worst named,
     features: ['feature:shop/search'],
   });
   set(store, 'product:shop', ['sequence=change:cards,change:old'], {});
-  set(store, 'change:shop/cards', ['target=2026-12-01'], {});
+  set(store, 'change:shop/cards', ['target=2099-12-01'], {});
   set(store, 'change:shop/chore', ['status=open', 'depends_on=change:cards'], {});
   const s = scope(store, loadStore(store), { lens: 'feature', node: 'product:shop' });
   const byKey = Object.fromEntries(s.changes.map((c) => [c.key, c]));
@@ -352,7 +352,7 @@ test('bugs: one home at the severity level, counts roll up with the worst named,
   assert.equal(byKey['change:shop/card-tests'].position, 0);
   assert.equal(byKey['change:shop/chore'].position, undefined);
   assert.deepEqual(s.roadmap.later, ['change:shop/solo', 'change:shop/chore']);
-  assert.equal(byKey['change:shop/cards'].target, '2026-12-01');
+  assert.equal(byKey['change:shop/cards'].target, '2099-12-01');
   assert.deepEqual(byKey['change:shop/chore'].dependsOn, ['change:shop/cards']);
   assert.deepEqual(s.roadmap.violations, []);
   // a dependant placed before what it depends on; an overdue target
