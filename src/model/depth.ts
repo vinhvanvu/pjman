@@ -3,6 +3,7 @@
 // decision's answer; full is the record as the read always printed it. The same depth returns the same text whatever
 // the session, so an agent chooses how much to read and the next rung is always one command away.
 import type { Rec } from '../store/records.js';
+import { usageError } from '../store/util.js';
 import { decisionState, labelOf, rungsOf, threadOf } from './foundation.js';
 import { formatChangeContext, lineOfRow, nextLine, type ChangeContext, type DecisionRow } from './view.js';
 
@@ -12,7 +13,7 @@ export type Depth = (typeof DEPTHS)[number];
 export function parseDepth(raw: string | undefined, fallback: Depth): Depth {
   if (raw === undefined) return fallback;
   if ((DEPTHS as readonly string[]).includes(raw)) return raw as Depth;
-  throw new Error(`--depth takes ${DEPTHS.join(', ')}; got '${raw}'`);
+  throw usageError(`--depth takes ${DEPTHS.join(', ')}; got '${raw}'`);
 }
 
 /** The rung after this one, or nothing at full. */

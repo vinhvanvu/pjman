@@ -71,6 +71,12 @@ test('the commands read at a depth and name the next rung; full is the default a
     /more: pjman show decision:cart\/storage --depth gist/,
   );
   assert.match(pjman('get', 'change:cart', '--depth', 'head'), /more: pjman get change:cart --depth gist/);
+  // a product reads at a rung too; the board lists at head only; tree is a list, head by default
+  assert.match(pjman('context', 'product:shop', '--depth', 'head'), /more: pjman context product:shop --depth gist/);
+  assert.throws(() => pjman('context', '--depth', 'full'), /the board lists each change at its head/);
+  assert.match(pjman('tree'), /more: pjman tree --depth gist/);
+  assert.doesNotMatch(pjman('tree', '--depth', 'full'), /^more:/m);
+  assert.throws(() => pjman('find', 'cart', '--depth', 'deep'), /--depth takes head, gist, full/);
   assert.deepEqual(
     JSON.parse(pjman('context', 'change:cart', '--depth', 'head', '--json')),
     JSON.parse(pjman('context', 'change:cart', '--json')),

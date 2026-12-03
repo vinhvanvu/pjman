@@ -911,8 +911,22 @@ function dispatch(v: Parsed['values'], pos: Parsed['positionals'], cmd: string, 
           : (hereProduct(store) ?? undefined);
       const nodes = tree(loaded, root);
       if (root && !nodes.length) throw notFound(pos[1], { as: 'product or feature' });
+      // a list: head by default (decision brief-on-disk/depth)
+      const depth = parseDepth(v.depth, 'head');
+      const next = deeper(depth);
       if (v.json) json(nodes);
-      else out(nodes.length ? formatTree(nodes) : 'no products yet: pjman new product <slug> --title <t>');
+      else if (!nodes.length) out('no products yet: pjman new product <slug> --title <t>');
+      else
+        out(
+          formatTree(nodes, 0, depth) +
+            (next
+              ? nextRungLine(
+                  `pjman tree${pos[1] ? ` ${pos[1]}` : ''}${v.all ? ' --all' : ''}`,
+                  depth,
+                  formatTree(nodes, 0, next).length,
+                )
+              : ''),
+        );
       return 0;
     }
     case 'activity': {
@@ -1010,14 +1024,18 @@ function dispatch(v: Parsed['values'], pos: Parsed['positionals'], cmd: string, 
         const a = activity(store, loaded, nodes[0].key, {});
         // the node's code: its own files, its children's rolled up (change:capability-code-paths)
         const code = nodeCode(loaded, nodes[0].key, projectDirs(store, toplevel(cwd)));
+        // one node: full by default; head is its tree, gist adds its activity, full its code
+        const depth = parseDepth(v.depth, 'full');
+        const at = (d: Depth) =>
+          formatTree(nodes, 0, d) +
+          (d === 'head' ? '' : '\n' + formatActivity(a, formatEvent)) +
+          (d === 'full' && (code.own.length || code.rolled.length)
+            ? `\n\n## Code\n\n${formatNodeCode(code).join('\n')}`
+            : '');
+        const next = deeper(depth);
         v.json
           ? json({ tree: nodes[0], activity: a, code })
-          : out(
-              formatTree(nodes) +
-                '\n' +
-                formatActivity(a, formatEvent) +
-                (code.own.length || code.rolled.length ? `\n\n## Code\n\n${formatNodeCode(code).join('\n')}` : ''),
-            );
+          : out(at(depth) + (next ? nextRungLine(`pjman context ${pos[1]}`, depth, at(next).length) : ''));
         return 0;
       }
       if (pos[1] && !pos[1].startsWith('project:')) {
@@ -1055,6 +1073,11 @@ function dispatch(v: Parsed['values'], pos: Parsed['positionals'], cmd: string, 
           }
         }
       } else {
+        // the board is a list of changes at their head: a deeper rung is read a change at a time
+        if (v.depth !== undefined && parseDepth(v.depth, 'head') !== 'head')
+          throw usageError(
+            `the board lists each change at its head; read one deeper with pjman context <change> --depth ${v.depth}`,
+          );
         const c = storeContext(store, {
           project: v.all ? null : (pos[1] ?? v.project ?? store.project ?? null),
         });

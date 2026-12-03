@@ -861,13 +861,10 @@ function pullRefusal(st, mainSid, cwd, env, tool) {
         cwd,
         env: { ...env, PJMAN_SESSION: `session:${mainSid}` },
       });
-  if (pulled) {
-    st.pulled = true;
-    st.rulesDue = false;
-  }
-  const what = tool === 'Bash' ? 'store write' : 'edit';
+  if (pulled) Object.assign(st, { pulled: true, rulesDue: false, noticed: null });
+  const what = tool === 'Stop' ? 'stop' : tool === 'Bash' ? 'store write' : 'edit';
   const parts = [
-    `pjman: this ${what} was held once because the session had not pulled its brief. Retry it once you have read what follows.`,
+    `pjman: this ${what} was held once because the session had not pulled its brief. ${tool === 'Stop' ? 'Read what follows, then end the turn.' : 'Retry it once you have read what follows.'}`,
   ];
   if (pulled) parts.push(pulled.trimEnd());
   else if (!st.pulled) parts.push('Run `pjman brief` first.');
@@ -1201,7 +1198,14 @@ async function sessionStart(input, store, sid, env, st, cwd) {
     fork: 'session forked; context rehydrated',
   };
   // a run begins (again): its pull is due, with the rules when the conversation lost them (change:brief-on-disk)
-  if (isMain) Object.assign(st, { pulled: false, contextOf: null, pullHeld: false, rulesDue: source !== 'startup' });
+  if (isMain)
+    Object.assign(st, {
+      pulled: false,
+      contextOf: null,
+      pullHeld: false,
+      rulesDue: source !== 'startup',
+      noticed: null,
+    });
   const start = await pjmanAsync(
     [
       'session',
@@ -1338,6 +1342,7 @@ async function main() {
       st.decided = 0;
       st.asked = 0;
       st.tools = 0;
+      st.shelled = 0;
       const found = promptChange(prompt, { cwd, env });
       const parts = [];
       if (found?.hint) parts.push(found.hint);
@@ -1415,11 +1420,16 @@ async function main() {
         const command = String(input.tool_input?.command ?? '');
         const response = input.tool_response;
         const printed = typeof response === 'string' ? response : String(response?.stdout ?? '');
+        // a subagent's pull is its parent's: the check reads the parent's state
+        const own = input.agent_id ? loadState(mainSid) : st;
         if (PULL.test(command) && /^pjman: this run is session:/m.test(printed)) {
-          if (/^# pjman$/m.test(printed)) st.rulesDue = false;
-          if (!st.rulesDue) st.pulled = true;
+          if (/^# pjman$/m.test(printed)) own.rulesDue = false;
+          if (!own.rulesDue) Object.assign(own, { pulled: true, noticed: null });
         }
-        for (const m of command.matchAll(READ)) if (st.bound && namesChange(m[1], st.bound)) st.contextOf = st.bound;
+        for (const m of command.matchAll(READ))
+          if (own.bound && namesChange(m[1], own.bound)) own.contextOf = own.bound;
+        if (input.agent_id) saveState(mainSid, own);
+        else st.shelled = (st.shelled ?? 0) + 1;
       }
       st.tools = (st.tools ?? 0) + 1; // the turn ran a tool: a session bound to nothing is named before it stops (Stop)
       // a decision written this turn answers the questions the reply may end on (Stop); the harness's own question prompt is a
@@ -1460,6 +1470,9 @@ async function main() {
           hostLabel(sid, cwd, env, { clear: true });
         } else if (last && last !== st.bound && (unbound || !st.taken?.includes(last))) {
           st.bound = taken(st, last);
+          // a change the session filed itself is one it has read (the pull check asks no context of it)
+          if (/\bpjman\s+(?:--\S+(?:\s+\S+)?\s+)*new\s+change\b/.test(String(input.tool_input?.command ?? '')))
+            st.contextOf = last;
           hostLabel(sid, cwd, env);
           observeWork(st, sid, cwd, env);
           if (!input.agent_id) await boundView(sid, cwd);
@@ -1514,8 +1527,24 @@ async function main() {
       // or wrote nothing for the change, passes untouched; so does a subagent.
       // Questions become decisions (change:questions-become-decisions): a reply that asks the person to choose, or a turn that put a
       // question through the harness's prompt, while no decision was opened or added this turn, is sent back once to record them.
+      // the pull check at the stop (decision brief-on-disk/delivery): a turn that ran shell commands, which can write
+      // past the edit gate, ends once more with the brief when the session never pulled it; a turn that ran none passes
+      const pullAtStop =
+        EVENT === 'Stop' &&
+        !input.agent_id &&
+        !input.stop_hook_active &&
+        (st.shelled ?? 0) > 0 &&
+        pullDue(st) &&
+        !st.pullHeld;
+      if (pullAtStop) st.pullHeld = true;
+      const pullReason = pullAtStop ? pullRefusal(st, sid, cwd, env, 'Stop') : null;
+      if (pullReason && !(st.bound || st.mapDue)) {
+        process.stdout.write(JSON.stringify({ decision: 'block', reason: pullReason }));
+        saveState(sid, st);
+        return;
+      }
       if (EVENT === 'Stop' && !input.agent_id && (st.bound || st.mapDue) && !input.stop_hook_active) {
-        const reasons = [];
+        const reasons = pullReason ? [pullReason] : [];
         let r = null;
         if (st.mapDue) reasons.push(mapRefusal(st.mapDue));
         if (st.bound && (st.edited ?? 0) > 0) {
@@ -1559,6 +1588,7 @@ async function main() {
       st.asked = 0;
       st.decided = 0;
       st.tools = 0;
+      st.shelled = 0;
       if (st.acted > 0) {
         const line = firstLine(input.last_assistant_message);
         if (line) tryPjman(['session', 'log', sid, line], { cwd, env });

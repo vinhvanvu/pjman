@@ -426,7 +426,7 @@ export const COMMANDS: Command[] = [
     group: 'reading',
     line: 'what an agent reads first: the board, or one change in full',
     about:
-      "what an agent reads first: this project's open changes (--all: every project; project:<slug>: that project), or one change with its decisions, sources and sessions; a product or a feature with its tree and activity. --depth reads a change (or any record) at a rung of its ladder: head (name, gist, status, next step, what waits), gist (adds each section's first line and each decision's answer) or full (the default); a read short of full ends with the command for the next rung and its length",
+      "what an agent reads first: this project's open changes (--all: every project; project:<slug>: that project), or one change with its decisions, sources and sessions; a product or a feature with its tree and activity. --depth reads a change (or any record) at a rung of its ladder (a product or a feature: head is its tree, gist adds its activity, full its code; the board lists changes at head only): head (name, gist, status, next step, what waits), gist (adds each section's first line and each decision's answer) or full (the default); a read short of full ends with the command for the next rung and its length",
     usage: [
       'pjman context [<change> | project:<slug> | product:<slug> | feature:<slug>] [--depth head|gist|full] [--all] [--json]',
     ],
@@ -448,9 +448,9 @@ export const COMMANDS: Command[] = [
     group: 'reading',
     line: 'the product by its features, with derived status and backlog',
     about:
-      "the product tree: products, their features at every level (label from the template or the node), each with its authored and derived status and the changes beneath it by status and project; a product also counts the open changes under its projects that name no feature. Inside a project, with no root, the project's product (--all: every product)",
-    usage: ['pjman tree [<product>|<feature>] [--all] [--json]'],
-    flags: ['all'],
+      "the product tree: products, their features at every level (label from the template or the node), each with its authored and derived status and the changes beneath it by status and project (--depth: head, the default, a line a node; gist adds the changes beneath; full the people on it); a product also counts the open changes under its projects that name no feature. Inside a project, with no root, the project's product (--all: every product)",
+    usage: ['pjman tree [<product>|<feature>] [--depth head|gist|full] [--all] [--json]'],
+    flags: ['all', 'depth'],
     args: 1,
   },
   {
