@@ -45,6 +45,14 @@ const context = (out: string) =>
 
 let store: Store;
 
+/** The session pulls its brief, as the shell prints it: the stop check and the gate see it pulled. */
+const pullAs = (at: (event: string, input: Record<string, unknown>) => string, sid: string, change?: string) =>
+  at('PostToolUse', {
+    tool_name: 'Bash',
+    tool_input: { command: `pjman brief${change ? ` && pjman context ${change}` : ''}` },
+    tool_response: { stdout: `# pjman\n\npjman: this run is session:${sid}; records it writes carry that session.\n` },
+  });
+
 // a gh that is signed in nowhere and knows one issue: the hook's forge, so no test reaches the network
 const bin = path.join(tmp, 'bin');
 fs.mkdirSync(bin, { recursive: true });
@@ -76,10 +84,11 @@ before(() => {
   change(store, 'eight-week-test', { title: 'The test', summary: 's', writer: 'person:tester' });
 });
 
-test('SessionStart creates the session record and injects the board', () => {
+test('SessionStart creates the session record and hands the pull line; the board and the brief are pulled', () => {
   const ctx = context(hook('SessionStart', { source: 'startup' }));
+  assert.match(ctx, /^pjman: before anything else this run, run `pjman brief` /);
   assert.match(ctx, /This run is session:sess-a/);
-  assert.match(ctx, /change:eight-week-test/);
+  assert.doesNotMatch(ctx, /# project:|# pjman\n/);
   const rec = loadStore(store).byKey.get('session:sess-a')![0];
   assert.equal(rec.data.agent, 'agent:claude-code');
   assert.equal(rec.data.on_behalf_of, undefined);
@@ -123,14 +132,14 @@ test('a prompt that binds keeps no Markdown view beside the session: the dashboa
   assert.equal(st.watcher, undefined);
 });
 
-test('a prompt naming a change binds it and injects its context once', () => {
+test('a prompt naming a change binds it and says so once', () => {
   assert.equal(hook('UserPromptSubmit', { prompt: 'hello' }), '');
   assert.equal(hook('UserPromptSubmit', { prompt: 'work on the eight-week-test now' }), '');
   assert.equal(hook('UserPromptSubmit', { prompt: 'again change:eight-week-test' }), '');
   assert.deepEqual(loadStore(store).byKey.get('session:sess-a')![0].data.changes, ['change:project/eight-week-test']);
 });
 
-test('a prompt naming several changes binds none and says so; the turn shows the person what the brief cost', () => {
+test('a prompt naming several changes binds none and says so; a bind is one notice line, said once', () => {
   change(store, 'other-work', { title: 'Other', summary: 's', writer: 'person:tester' });
   const at = (input: Record<string, unknown>) => hook('UserPromptSubmit', { session_id: 'sess-m', ...input });
   hook('SessionStart', { session_id: 'sess-m', source: 'startup' });
@@ -141,12 +150,9 @@ test('a prompt naming several changes binds none and says so; the turn shows the
   );
   assert.equal(loadStore(store).byKey.get('session:sess-m')![0].data.changes, undefined);
   const full = context(at({ prompt: 'now change:other-work' }));
-  assert.match(full, /^pjman brief: this session is bound to change:other-work; its context in full\./);
-  const stop = JSON.parse(hook('Stop', { session_id: 'sess-m', last_assistant_message: 'ok' })) as {
-    systemMessage: string;
-  };
-  assert.match(stop.systemMessage, /^pjman briefed:\n- full context on change:other-work: \d+ lines, ~\d+ tokens/);
-  // the next turn's brief starts after this one: nothing new, nothing said
+  assert.equal(full, 'pjman: bound to change:other-work · run `pjman brief` before writing');
+  assert.doesNotMatch(hook('Stop', { session_id: 'sess-m', last_assistant_message: 'ok' }), /briefed/);
+  // the notice is not said again while nothing more arrives
   assert.equal(at({ prompt: 'carry on' }), '');
 });
 
@@ -233,6 +239,7 @@ test('run to the end: a turn that wrote code may stop only where the change rest
   const passes = (out: string, what: string) => assert.ok(!/"decision":"block"/.test(out), `${what}: ${out}`);
   at('SessionStart', { source: 'startup' });
   at('UserPromptSubmit', { prompt: 'build change:run-it' });
+  pullAs(at, 'sess-run', 'change:run-it');
   // a turn that only talked, or only wrote the store, ends where it likes
   passes(at('Stop', { last_assistant_message: 'Here is what I would do.' }), 'a turn that only talked');
   at('PostToolUse', { tool_name: 'Bash', tool_input: { command: 'pjman step change:run-it start 1' } });
@@ -336,7 +343,12 @@ test('in a project that reviews every change, a change in review holds the stop 
 });
 
 test('a change filed on a product with no map holds every stop once per turn until a decision is opened or map=skip (decision pjman-27/trigger)', () => {
-  const at = (event: string, input: Record<string, unknown> = {}) => hook(event, { session_id: 'sess-map', ...input });
+  // each turn pulls as the gate would have made it before its first store write; this test is about the stop's other checks
+  const at = (event: string, input: Record<string, unknown> = {}): string => {
+    const out = hook(event, { session_id: 'sess-map', ...input });
+    if (event === 'UserPromptSubmit') pullAs(at, 'sess-map', 'change:eight-week-test');
+    return out;
+  };
   const passes = (out: string, what: string) => assert.ok(!/"decision":"block"/.test(out), `${what}: ${out}`);
   const refused = (out: string, what: string) => {
     assert.match(out, /"decision":"block"/, what);
@@ -389,7 +401,12 @@ test('a change filed on a product with no map holds every stop once per turn unt
 
 test('questions become decisions: a reply that asks the person to choose is sent back once unless a decision was written', () => {
   change(store, 'ask-it', { title: 'Ask it', summary: 's', writer: 'person:tester' });
-  const at = (event: string, input: Record<string, unknown> = {}) => hook(event, { session_id: 'sess-ask', ...input });
+  // each turn pulls as the gate would have made it before its first store write; this test is about the stop's other checks
+  const at = (event: string, input: Record<string, unknown> = {}): string => {
+    const out = hook(event, { session_id: 'sess-ask', ...input });
+    if (event === 'UserPromptSubmit') pullAs(at, 'sess-ask', 'change:ask-it');
+    return out;
+  };
   const passes = (out: string, what: string) => assert.ok(!/"decision":"block"/.test(out), `${what}: ${out}`);
   const refused = (out: string, what: string) => {
     assert.match(out, /"decision":"block"/, what);
@@ -515,12 +532,9 @@ test('a subagent is a child session with parent', () => {
   assert.match(child.sections.get('Log')!, /Found three files/);
 });
 
-test('compaction rehydrates the bound change; the store stays valid', () => {
+test('compaction asks for the pull again with the rules; the store stays valid', () => {
   const ctx = context(hook('SessionStart', { source: 'compact' }));
-  assert.match(
-    ctx,
-    /pjman brief: this session is bound to change:eight-week-test; its context in full\.\n\n# change:eight-week-test/,
-  );
+  assert.match(ctx, /^pjman: before anything else this run, run `pjman brief --rules` /);
   hook('SessionEnd', { reason: 'other' });
   assert.deepEqual(
     validate(loadStore(store)).filter((p) => p.level === 'error'),
@@ -606,10 +620,7 @@ test('a ticket id or URL in the prompt binds the change that binds it; in a proj
   // once the sync (here: the record) exists, the id binds it
   change(g, 'abc-1234', { title: 'ABC-1234', summary: 's', project: 'project:work', binds: ['linear:ABC-1234'] });
   const ctx = context(at('continue ABC-1234'));
-  assert.match(
-    ctx,
-    /^pjman brief: this session is bound to change:abc-1234; its context in full\.\n\n# change:abc-1234 — ABC-1234/,
-  );
+  assert.equal(ctx, 'pjman: bound to change:abc-1234 · run `pjman brief` before writing');
   assert.deepEqual(loadStore(g).byKey.get('session:sess-t')![0].data.changes, ['change:work/abc-1234']);
   // the record says how the change relates to the ticket that led to it, as refs and get name it
   const logOf = () => loadStore(g).byKey.get('session:sess-t')![0].sections.get('Log') ?? '';
@@ -637,16 +648,16 @@ test('a ticket id or URL in the prompt binds the change that binds it; in a proj
   assert.equal(atGh('fix #12 first'), '');
   assert.equal(atGh('look at [Image #12]'), '');
   assert.ok(!loadStore(g).byKey.has('change:work/app-12'));
-  assert.match(
+  assert.equal(
     context(atGh('fix acme/app#12 first')),
-    /^pjman brief: this session is bound to change:app-12; its context in full\.\n\n# change:app-12 — Twelve/,
+    'pjman: bound to change:app-12 · run `pjman brief` before writing',
   );
   const twelve = loadStore(g).byKey.get('change:work/app-12')![0];
   // the hook syncs the new ticket and the sync binds its one change (reason created, change:pjman-21); the line names the ticket
   assert.match(logOf(), /bound change:work\/app-12 \(created; binds github-issue:acme\/app#12\)/);
   assert.deepEqual(twelve.data.binds, ['github-issue:acme/app#12']);
   assert.equal(twelve.data.writer, 'agent:github-sync');
-  assert.equal(atGh('and https://github.com/acme/app/issues/12 again'), ''); // already hydrated: bound, no second injection
+  assert.equal(atGh('and https://github.com/acme/app/issues/12 again'), ''); // already bound and said: nothing said again
   assert.deepEqual(loadStore(g).byKey.get('session:sess-t')![0].data.changes, [
     'change:work/abc-1234',
     'change:work/app-12',
@@ -700,7 +711,7 @@ test('a session in an unregistered git repository registers it and gets the brie
   fs.mkdirSync(auto, { recursive: true });
   execFileSync('git', ['init', '-q'], { cwd: auto });
   const ctx = context(hook('SessionStart', { cwd: auto, session_id: 'sess-auto', source: 'startup' }));
-  assert.match(ctx, /^# pjman\n\npjman is a CLI for coding agents/);
+  assert.match(ctx, /^pjman: before anything else this run, run `pjman brief`[^\n]*\n\npjman store: /);
   assert.match(ctx, /project project:auto\./);
   assert.ok(loadStore(findStore(auto)!).byKey.has('project:auto'));
   const cfg = path.join(env.PJMAN_HOME, 'config.yaml');
@@ -884,7 +895,7 @@ test("a session bound to one change and standing in another's worktree observes 
   );
 });
 
-test('SessionStart names the worktrees whose change is done and whose branch is merged, from the store, ahead of the board', () => {
+test('SessionStart names the worktrees whose change is done and whose branch is merged, from the store', () => {
   const trees = path.join(tmp, 'trees');
   fs.mkdirSync(trees, { recursive: true });
   const git = (args: string[], cwd = trees) =>
@@ -920,7 +931,6 @@ test('SessionStart names the worktrees whose change is done and whose branch is 
   const ctx = context(hook('SessionStart', { cwd: trees, session_id: 'sess-trees', source: 'startup' }));
   const at = ctx.indexOf('Worktrees whose change is done and whose branch is merged');
   assert.ok(at >= 0, ctx);
-  assert.ok(at < ctx.indexOf('# project:trees'), 'the stale worktrees come ahead of the board');
   const oldDir = fs.realpathSync(path.join(trees, '.claude', 'worktrees', 'old-thing')); // git prints the real path
   assert.ok(
     ctx.includes(
@@ -1549,6 +1559,7 @@ test('a session bound to no change that ran a tool is sent back once to be named
   const read = () =>
     at('PostToolUse', { tool_name: 'Read', tool_input: { file_path: path.join(project, 'README.md') } });
   at('SessionStart', { source: 'startup' });
+  pullAs(at, 'sess-q');
   // a turn that only talked ends where it likes, named or not
   at('UserPromptSubmit', { prompt: 'what does the stop hook do?' });
   passes(at('Stop', { last_assistant_message: 'It judges the turn.' }), 'a turn that ran no tool');
@@ -1623,4 +1634,87 @@ test('a turn arms the repository sync for a commit, merge or pull, not for one t
     'git log --grep commit',
   ])
     assert.equal(armed(no), false, no);
+});
+
+test('an edit or a store write before the pull is held once with the brief; a pull seen in the shell lets them through; compaction re-arms with the rules', () => {
+  const at = (event: string, input: Record<string, unknown>) => hook(event, { session_id: 'sess-g', ...input });
+  const held = (out: string) =>
+    (JSON.parse(out) as { hookSpecificOutput: { permissionDecision: string; permissionDecisionReason: string } })
+      .hookSpecificOutput;
+  at('SessionStart', { source: 'startup' });
+  assert.equal(at('PreToolUse', { tool_name: 'Bash', tool_input: { command: 'ls' } }), '', 'a read passes');
+  const first = held(at('PreToolUse', { tool_name: 'Edit', tool_input: { file_path: 'a.ts' } }));
+  assert.equal(first.permissionDecision, 'deny');
+  assert.match(first.permissionDecisionReason, /^pjman: this edit was held once/);
+  assert.match(first.permissionDecisionReason, /^# pjman$/m, 'the first pull carries the rules');
+  assert.match(first.permissionDecisionReason, /^pjman: this run is session:sess-g/m);
+  assert.equal(at('PreToolUse', { tool_name: 'Edit', tool_input: { file_path: 'a.ts' } }), '', 'the retry passes');
+  // compaction: due again, with the rules; a subagent goes by its parent's pull
+  at('SessionStart', { source: 'compact' });
+  const sub = held(
+    at('PreToolUse', { agent_id: 'sub-g', tool_name: 'Bash', tool_input: { command: 'pjman set x a=b' } }),
+  );
+  assert.match(sub.permissionDecisionReason, /^pjman: this store write was held once/);
+  assert.match(sub.permissionDecisionReason, /^# pjman$/m, 'the rules again after compaction');
+  assert.equal(at('PreToolUse', { tool_name: 'Write', tool_input: {} }), '', 'held once for the run, then allowed');
+  // a pull the session ran itself, seen in what the shell printed
+  at('SessionStart', { source: 'resume' });
+  at('PostToolUse', {
+    tool_name: 'Bash',
+    tool_input: { command: 'pjman brief --rules' },
+    tool_response: {
+      stdout: '# pjman\n\nrules\n\npjman: this run is session:sess-g; records it writes carry that session.\n',
+    },
+  });
+  assert.equal(at('PreToolUse', { tool_name: 'Edit', tool_input: {} }), '', 'pulled: nothing held');
+});
+
+test("a turn that ran shell commands without the pull ends once more with the brief; a subagent's pull counts for its parent", () => {
+  const at = (event: string, input: Record<string, unknown>) => hook(event, { session_id: 'sess-s', ...input });
+  at('SessionStart', { source: 'startup' });
+  at('UserPromptSubmit', { prompt: 'look around' });
+  at('PostToolUse', { tool_name: 'Bash', tool_input: { command: 'ls' }, tool_response: { stdout: '' } });
+  const stop = JSON.parse(at('Stop', { last_assistant_message: 'done' })) as { decision: string; reason: string };
+  assert.equal(stop.decision, 'block');
+  assert.match(stop.reason, /^pjman: this stop was held once/);
+  assert.doesNotMatch(at('Stop', { last_assistant_message: 'done', stop_hook_active: true }), /"block"/);
+  // a turn that ran no shell command is never held
+  at('SessionStart', { source: 'resume' });
+  assert.doesNotMatch(at('Stop', { last_assistant_message: 'hi' }), /"block"/);
+  // the subagent pulls: the parent's next edit passes
+  at('PostToolUse', {
+    agent_id: 'sub-s',
+    tool_name: 'Bash',
+    tool_input: { command: 'pjman brief --rules' },
+    tool_response: { stdout: '# pjman\n\npjman: this run is session:sess-s; records it writes carry that session.\n' },
+  });
+  assert.equal(at('PreToolUse', { tool_name: 'Edit', tool_input: {} }), '');
+});
+
+test('the turn notice is said once, and again after a pull or a new run; it arms the gate again', () => {
+  const at = (event: string, input: Record<string, unknown> = {}) => hook(event, { session_id: 'sess-n', ...input });
+  at('SessionStart', { source: 'startup' });
+  pullAs(at, 'sess-n');
+  const notice = 'pjman: bound to change:eight-week-test · run `pjman brief` before writing';
+  assert.equal(context(at('UserPromptSubmit', { prompt: 'work on change:eight-week-test' })), notice);
+  assert.equal(at('UserPromptSubmit', { prompt: 'more' }), '', 'said once');
+  at('SessionStart', { source: 'resume' });
+  assert.equal(context(at('UserPromptSubmit', { prompt: 'more' })), notice, 'a new run says it again');
+  // a pull seen in the shell lets the same notice be said again (the watermark here stands where it was)
+  pullAs(at, 'sess-n', 'change:eight-week-test');
+  assert.equal(context(at('UserPromptSubmit', { prompt: 'more' })), notice, 'said again after a pull');
+  const gate = JSON.parse(at('PreToolUse', { tool_name: 'Edit', tool_input: {} })) as {
+    hookSpecificOutput: { permissionDecision: string };
+  };
+  assert.equal(gate.hookSpecificOutput.permissionDecision, 'deny', 'the notice armed the gate again');
+});
+
+test('an unbound, unnamed session that ran shell commands unpulled is asked for both at the stop', () => {
+  const at = (event: string, input: Record<string, unknown> = {}) => hook(event, { session_id: 'sess-u', ...input });
+  at('SessionStart', { source: 'startup' });
+  at('UserPromptSubmit', { prompt: 'look around' });
+  at('PostToolUse', { tool_name: 'Bash', tool_input: { command: 'ls' }, tool_response: { stdout: '' } });
+  const stop = JSON.parse(at('Stop', { last_assistant_message: 'done' })) as { reason: string };
+  assert.match(stop.reason, /^pjman: this stop was held once because the session had not pulled its brief\./);
+  assert.match(stop.reason, /pjman session name sess-u/);
 });

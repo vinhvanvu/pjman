@@ -3,6 +3,8 @@
 // refuses a flag a command does not declare, `pjman --help` and `pjman help <entity|command>` print from here, and
 // docs/reference.md's command section is generated from the same tables (npm run docs; a test keeps it in step).
 
+import { GUIDES } from './brief.js';
+
 /** The flags every command takes. */
 export const GLOBAL_FLAGS = ['store', 'writer', 'session', 'created', 'json', 'help', 'version'] as const;
 
@@ -11,6 +13,11 @@ export const FLAG_TYPES = {
   help: { type: 'boolean', short: 'h' },
   version: { type: 'boolean', short: 'V' },
   json: { type: 'boolean' },
+  depth: { type: 'string' },
+  limit: { type: 'string' },
+  hydrate: { type: 'boolean' },
+  'no-brief': { type: 'boolean' },
+  rules: { type: 'boolean' },
   store: { type: 'string' },
   writer: { type: 'string' },
   session: { type: 'string' },
@@ -18,7 +25,6 @@ export const FLAG_TYPES = {
   'no-start': { type: 'boolean' },
   surfaces: { type: 'string' },
   'no-adapter': { type: 'boolean' },
-  brief: { type: 'string' },
   open: { type: 'boolean' },
   all: { type: 'boolean' },
   project: { type: 'string' },
@@ -254,9 +260,9 @@ export const COMMANDS: Command[] = [
     group: 'records',
     line: 'one record as it is stored',
     about:
-      'print one record by its key or slug, as it is stored (an aspect with every place it reaches; a place read through its aspect)',
-    usage: ['pjman show <ref> [--json]'],
-    flags: [],
+      'print one record by its key or slug, as it is stored (an aspect with every place it reaches; a place read through its aspect); --depth head|gist reads it at that rung of its ladder instead',
+    usage: ['pjman show <ref> [--depth head|gist|full] [--json]'],
+    flags: ['depth'],
     args: 1,
   },
   {
@@ -420,9 +426,11 @@ export const COMMANDS: Command[] = [
     group: 'reading',
     line: 'what an agent reads first: the board, or one change in full',
     about:
-      "what an agent reads first: this project's open changes (--all: every project; project:<slug>: that project), or one change with its decisions, sources and sessions; a product or a feature with its tree and activity",
-    usage: ['pjman context [<change> | project:<slug> | product:<slug> | feature:<slug>] [--all] [--json]'],
-    flags: ['all', 'project'],
+      "what an agent reads first: this project's open changes (--all: every project; project:<slug>: that project), or one change with its decisions, sources and sessions; a product or a feature with its tree and activity. --depth reads a change (or any record) at a rung of its ladder (a product or a feature: head is its tree, gist adds its activity, full its code; the board lists changes at head only): head (name, gist, status, next step, what waits), gist (adds each section's first line and each decision's answer) or full (the default); a read short of full ends with the command for the next rung and its length",
+    usage: [
+      'pjman context [<change> | project:<slug> | product:<slug> | feature:<slug>] [--depth head|gist|full] [--all] [--json]',
+    ],
+    flags: ['all', 'project', 'depth'],
     args: 1,
   },
   {
@@ -430,9 +438,9 @@ export const COMMANDS: Command[] = [
     group: 'reading',
     line: 'anything in (key, slug, ticket, URL, file): the record, its edges, the changes in reach',
     about:
-      "the getter: a key (full, short or former), a source key, a URL, a ticket id, <change>/<slug>, a file path or a slug in; the record, every edge into and out of it, and the full context of every change within two hops out. Every command's argument resolves the same way. A bare ticket id (ABC-12) resolves only where exactly one tracker of the project claims its prefix (ext.linear.team, or a change of the project binding a ticket of that prefix); elsewhere write the prefixed key (linear:ABC-12) or the URL",
-    usage: ['pjman get <ref> [--json]'],
-    flags: [],
+      "the getter: a key (full, short or former), a source key, a URL, a ticket id, <change>/<slug>, a file path or a slug in; the record, every edge into and out of it, and the full context of every change within two hops out. Every command's argument resolves the same way. A bare ticket id (ABC-12) resolves only where exactly one tracker of the project claims its prefix (ext.linear.team, or a change of the project binding a ticket of that prefix); elsewhere write the prefixed key (linear:ABC-12) or the URL. --depth head|gist reads each change in reach at that rung instead of in full",
+    usage: ['pjman get <ref> [--depth head|gist|full] [--json]'],
+    flags: ['depth'],
     args: 1,
   },
   {
@@ -440,9 +448,9 @@ export const COMMANDS: Command[] = [
     group: 'reading',
     line: 'the product by its features, with derived status and backlog',
     about:
-      "the product tree: products, their features at every level (label from the template or the node), each with its authored and derived status and the changes beneath it by status and project; a product also counts the open changes under its projects that name no feature. Inside a project, with no root, the project's product (--all: every product)",
-    usage: ['pjman tree [<product>|<feature>] [--all] [--json]'],
-    flags: ['all'],
+      "the product tree: products, their features at every level (label from the template or the node), each with its authored and derived status and the changes beneath it by status and project (--depth: head, the default, a line a node; gist adds the changes beneath; full the people on it); a product also counts the open changes under its projects that name no feature. Inside a project, with no root, the project's product (--all: every product)",
+    usage: ['pjman tree [<product>|<feature>] [--depth head|gist|full] [--all] [--json]'],
+    flags: ['all', 'depth'],
     args: 1,
   },
   {
@@ -454,6 +462,17 @@ export const COMMANDS: Command[] = [
     usage: ['pjman activity <ref> [--days 14] [--since <iso>] [--json]'],
     flags: ['days', 'since'],
     args: 1,
+  },
+  {
+    name: 'find',
+    group: 'reading',
+    line: 'records by their words, best first: what the brief and a read at depth did not reach',
+    about:
+      "every record carrying any of the words (in its name, gist, sections, a decision's thread, a source's title), ranked best first, a line each (key, status, one line); --kind, --feature (that node and beneath it) and --status narrow before --limit (10) cuts; --depth gist or full reads each match at that rung instead; the last line is the command to read the first match deeper. Never writes",
+    usage: [
+      'pjman find <words…> [--kind <type>] [--feature <key>] [--status <status>] [--limit <n>] [--depth head|gist|full] [--json]',
+    ],
+    flags: ['kind', 'feature', 'status', 'limit', 'depth'],
   },
   {
     name: 'history',
@@ -641,9 +660,9 @@ export const COMMANDS: Command[] = [
     group: 'session',
     line: "a session's record: start it, log to it, bind it to a change, observe an edge",
     about:
-      'a session is a run of an agent, its record append-only: start creates it (unless it exists) with the start line, binds the change its branch names and returns the brief; log, bind, unbind, observe, unobserve, focus and project append to it. unbind backs out a binding made in error (the change, the edges observed on it), logging that it did. unobserve takes back one edge observed in error and leaves the binding and every other edge: it is how a wrong branch line on a change is corrected, since the branch: line reads the branch edges sessions observed on the change (one named for it first, else the newest that names no change). Each session that holds the edge takes its own back, and the command names the ones left. pjman undo reverts it until something else writes to the session; after that observe --at puts the edge back with the time it was first seen, and the command prints both',
+      'a session is a run of an agent, its record append-only: start creates it (unless it exists) with the start line, binds the change its branch names and returns the brief (--no-brief: none, the watermark left where it is, for an adapter whose session pulls its brief); log, bind, unbind, observe, unobserve, focus and project append to it. unbind backs out a binding made in error (the change, the edges observed on it), logging that it did. unobserve takes back one edge observed in error and leaves the binding and every other edge: it is how a wrong branch line on a change is corrected, since the branch: line reads the branch edges sessions observed on the change (one named for it first, else the newest that names no change). Each session that holds the edge takes its own back, and the command names the ones left. pjman undo reverts it until something else writes to the session; after that observe --at puts the edge back with the time it was first seen, and the command prints both',
     usage: [
-      'pjman session start <id> --agent <agent> [--parent session:<id>] [--log <line>] [--branch <name>] [--full] [--no-host] [--json]',
+      'pjman session start <id> --agent <agent> [--parent session:<id>] [--log <line>] [--branch <name>] [--full] [--no-brief] [--no-host] [--json]',
       'pjman session log <id> <text>',
       'pjman session bind <id> <change> [--reason prompt|created|branch] [--via <source>]   (--via: the source that led to the change; the log line names how the change relates to it)',
       'pjman session unbind <id> <change>',
@@ -654,7 +673,7 @@ export const COMMANDS: Command[] = [
       'pjman session name <id> ["<one to four words>"] [--kind <session kind>] [--json]   (a session with no change: what is not given is inferred from its own record; a kind the store lacks is created)',
     ],
     flags: {
-      start: ['agent', 'parent', 'log', 'branch', 'full', 'no-host'],
+      start: ['agent', 'parent', 'log', 'branch', 'full', 'no-brief', 'no-host'],
       log: [],
       bind: ['reason', 'via'],
       unbind: [],
@@ -678,11 +697,15 @@ export const COMMANDS: Command[] = [
   {
     name: 'brief',
     group: 'session',
-    line: 'what an agent needs in front of it, every session or since its last brief',
+    line: "what a session pulls first: the rules on a run's first pull, then its own part every pull",
     about:
-      "print the brief: what an agent needs in front of it every session (the adapter injects it; pjman init --brief claude-md writes it to ~/.claude/CLAUDE.md); with --session, what the store has for that session since its last brief: the bound change's context in full when the binding moved (or --full), else what changed on it, its milestone, its decisions and its dependency edges, without the session's own writes, one line per record, and the other live sessions near it; the brief records how far it reached and ends with its size",
-    usage: ['pjman brief', 'pjman brief --session <id> [--full] [--json]'],
-    flags: ['full'],
+      "the pull (change:brief-on-disk): the session comes from PJMAN_SESSION in the shell, or --session <id> where the harness cannot set it. A run's first pull (start, or after the conversation was compacted, resumed or cleared, when the hook resets it) hands the rules and the session part; later pulls the session part only, and the rules again when the tool's version changed since (said in a line) or --rules asks. The session part: the session line, the bound change's head (name, gist, status, next step, what waits; bounded), what changed on it since the last pull (bounded, the rest named), and the commands to pull more. The whole is held under 9,000 characters, so a refusal can carry it on any harness. A pull that says nothing new writes nothing. With no session, the rules alone. --check reads, writing nothing, whether the session has something to pull: the change it is bound to, whether that moved since its last pull, how many lines of news wait, and whether the rules changed (what an adapter's turn notice says). Tickets and the product tree are pjman help tickets and pjman help product-tree. --hydrate --session <id> is what the hook injects each prompt until it stops pushing: the bound change's context in full when the binding moved (or --full), else what changed on it, one line per record, recording how far it reached",
+    usage: [
+      'pjman brief [--session <id>] [--rules] [--json]',
+      'pjman brief --check [--session <id>] --json',
+      'pjman brief --hydrate --session <id> [--full] [--json]',
+    ],
+    flags: ['full', 'hydrate', 'rules', 'check'],
     args: 0,
   },
   {
@@ -783,9 +806,9 @@ export const COMMANDS: Command[] = [
     about:
       'the whole onboarding: join the global store (~/.pjman/store, its own git repository), register this repository as a project under a product (one made with its name, or --product names an existing one), set the actor (a person keyed by their handle, from the committer name else the machine account name, holding their git email as an account), ask what runs beside the store the first time (the store alone, the dashboard too, or the dock too: --surfaces answers without asking; pjman configure changes it later), ask whether the first session should propose a product map (--map or --no-map answers without asking), install the harness adapter found on the machine, start the dashboard when the answer reaches it, report. Run again, it is the health check',
     usage: [
-      'pjman init [--name <project-name>] [--product <product>] [--surfaces store|dashboard|dock] [--map|--no-map] [--brief claude-md] [--no-adapter] [--no-start] [--port <n>]',
+      'pjman init [--name <project-name>] [--product <product>] [--surfaces store|dashboard|dock] [--map|--no-map] [--no-adapter] [--no-start] [--port <n>]',
     ],
-    flags: ['name', 'product', 'surfaces', 'map', 'no-map', 'brief', 'no-adapter', 'no-start', 'port'],
+    flags: ['name', 'product', 'surfaces', 'map', 'no-map', 'no-adapter', 'no-start', 'port'],
     args: 0,
   },
   {
@@ -1183,6 +1206,7 @@ export function commandHelp(c: Command): string {
 
 /** `pjman help <name>`: an entity's section, a command in full, or both when the name is both. */
 export function helpFor(name: string): string | null {
+  if (Object.hasOwn(GUIDES, name)) return GUIDES[name];
   const e = ENTITIES.find((x) => x.name === name || `${x.name}s` === name);
   const c = commandOf(name);
   if (!e && !c) return null;

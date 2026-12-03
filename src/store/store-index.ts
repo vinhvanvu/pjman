@@ -66,7 +66,7 @@ export interface Cursor {
 }
 
 /** The tables' shape; tables of another are dropped and filled again. */
-const TABLES = 3;
+const TABLES = 4;
 const FORMAT = `${TABLES}:${TOOL_VERSION}`;
 
 /** Where a store's index lives: in the person's pjman folder, one file per store folder, never in the store, so it is
@@ -103,10 +103,13 @@ export class SqliteIndex {
     // tables of another shape are dropped, not altered: what they held is read again from the files
     const shape = (this.db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version;
     if (shape !== TABLES)
-      this.db.exec(`DROP TABLE IF EXISTS entries; DROP TABLE IF EXISTS cursor; PRAGMA user_version = ${TABLES};`);
+      this.db.exec(
+        `DROP TABLE IF EXISTS entries; DROP TABLE IF EXISTS cursor; DROP TABLE IF EXISTS words; PRAGMA user_version = ${TABLES};`,
+      );
     this.db.exec(`
       CREATE TABLE IF NOT EXISTS entries (path TEXT PRIMARY KEY, dir INTEGER NOT NULL, size INTEGER NOT NULL, mtime REAL NOT NULL, parsed TEXT, head TEXT);
       CREATE TABLE IF NOT EXISTS cursor (id INTEGER PRIMARY KEY CHECK (id = 1), format TEXT NOT NULL, stream_ino INTEGER NOT NULL, stream_bytes INTEGER NOT NULL, head TEXT);
+      CREATE VIRTUAL TABLE IF NOT EXISTS words USING fts5(path UNINDEXED, text, tokenize = 'porter');
     `);
   }
 
@@ -144,12 +147,20 @@ export class SqliteIndex {
       'INSERT OR REPLACE INTO entries (path, dir, size, mtime, parsed, head) VALUES (?, ?, ?, ?, ?, ?)',
     );
     const del = this.db.prepare('DELETE FROM entries WHERE path = ?');
+    const unword = this.db.prepare('DELETE FROM words WHERE path = ?');
+    const word = this.db.prepare('INSERT INTO words (path, text) VALUES (?, ?)');
     this.db.exec('BEGIN IMMEDIATE');
     try {
-      if (replaceAll) this.db.exec('DELETE FROM entries');
-      for (const p of drop) del.run(p);
-      for (const e of put)
+      if (replaceAll) this.db.exec('DELETE FROM entries; DELETE FROM words;');
+      for (const p of drop) {
+        del.run(p);
+        unword.run(p);
+      }
+      for (const e of put) {
         ins.run(e.path, e.dir ? 1 : 0, e.size, e.mtime, e.parsed, e.head === null ? null : JSON.stringify(e.head));
+        if (!replaceAll) unword.run(e.path);
+        if (e.parsed !== null) word.run(e.path, textOf(e.parsed));
+      }
       this.db
         .prepare('INSERT OR REPLACE INTO cursor (id, format, stream_ino, stream_bytes, head) VALUES (1, ?, ?, ?, ?)')
         .run(cursor.format, cursor.streamIno, cursor.streamBytes, cursor.head);
@@ -160,8 +171,45 @@ export class SqliteIndex {
     }
   }
 
+  /** The record files that carry these words, best first (bm25): each word quoted, so nothing in it is read as a
+   *  query operator, and taken as a prefix, so a light stem (sav) meets the index's (save); any of them matches. */
+  find(words: string[]): string[] {
+    if (!words.length) return [];
+    const q = words.map((w) => `"${w.replaceAll('"', '""')}"*`).join(' OR ');
+    return (
+      this.db.prepare('SELECT path FROM words WHERE words MATCH ? ORDER BY bm25(words)').all(q) as { path: string }[]
+    ).map((r) => r.path);
+  }
+
   close(): void {
     this.db.close();
+  }
+}
+
+/** What find reads of a record: every string its frontmatter holds (name, gist, title, a decision's thread) and its
+ *  body. */
+export function textOf(parsed: string): string {
+  const p = JSON.parse(parsed) as { data: unknown; body: string };
+  const out: string[] = [];
+  const visit = (v: unknown): void => {
+    if (typeof v === 'string') out.push(v);
+    else if (Array.isArray(v)) v.forEach(visit);
+    else if (v && typeof v === 'object') Object.values(v).forEach(visit);
+  };
+  visit(p.data);
+  out.push(p.body);
+  return out.join('\n');
+}
+
+/** The store's record files carrying these words, best first; brought up to date first. Throws when the index cannot
+ *  be opened, so the caller falls back to reading the records. */
+export function findInIndex(store: Store, words: string[]): string[] {
+  indexedEntries(store);
+  const db = new SqliteIndex(indexFileOf(store));
+  try {
+    return db.find(words);
+  } finally {
+    db.close();
   }
 }
 
@@ -309,7 +357,8 @@ function readEntry(root: string, rel: string): Entry | null {
     return null;
   }
   if (st.isDirectory()) return { path: rel, dir: true, size: 0, mtime: 0, parsed: null, head: null };
-  if (!rel.endsWith('.md'))
+  // a session's pulls (sessions/<date>-<id>/<n>.md) are what it was told, not records: never parsed, never found
+  if (!rel.endsWith('.md') || /^sessions[\\/][^\\/]+[\\/]/.test(rel))
     return { path: rel, dir: false, size: st.size, mtime: st.mtimeMs, parsed: null, head: null };
   const p = parseRecord(fs.readFileSync(path.join(root, rel), 'utf8'));
   const head: Head = { valid: p.hasFrontmatter && p.isMapping && p.errors.length === 0 };

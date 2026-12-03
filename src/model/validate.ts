@@ -923,7 +923,7 @@ export function validate(loaded: Loaded, opts: { only?: Set<string> } = {}): Pro
           if (f === 'briefed' && (typeof m.seq !== 'number' || !Number.isInteger(m.seq) || m.seq < 0))
             err(r, `briefed.seq must be a whole number`);
           for (const k of Object.keys(m))
-            if (!['change', 'at', 'seq'].includes(k) || (f === 'focus' && k === 'seq'))
+            if (!['change', 'at', 'seq', 'rules'].includes(k) || (f === 'focus' && (k === 'seq' || k === 'rules')))
               warn(r, `${f}: unknown field '${k}'`);
         }
         // a session with no change may carry a name and a kind (decision unbound-sessions/kinds): the kind is a record

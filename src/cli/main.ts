@@ -1,3 +1,5 @@
+import { find, findLine } from '../model/find.js';
+import { deeper, formatChangeAt, formatRecordAt, nextRungLine, parseDepth, type Depth } from '../model/depth.js';
 import '../store/quiet.js';
 import fs from 'node:fs';
 import { parseArgs } from 'node:util';
@@ -11,14 +13,14 @@ import {
   surfacesReach,
   type Store,
 } from '../store/config.js';
-import { briefFor } from './brief.js';
+import { briefFor, removeInstalledBrief } from './brief.js';
 import { start, stop } from './start.js';
 import { openPage, openUrl } from './open.js';
 import { openWindow } from './follow-window.js';
 import { withStoreLock, withoutStoreLock } from '../store/lock.js';
 import { buildIndex, query } from '../ops/indexdb.js';
 import { resetIndex } from '../store/store-index.js';
-import { loadStore, resolve, storeScope, unresolvedError } from '../store/records.js';
+import { loadStore, resolve, storeScope, unresolvedError, type Rec } from '../store/records.js';
 import { ambiguous, CliError, notFound, plural, usageError } from '../store/util.js';
 import { argsFor, commandOf, FLAG_TYPES, flagsFor, GLOBAL_FLAGS, helpFor, overview, RETIRED_FLAGS } from './surface.js';
 import { formatProblems, summarise, validate } from '../model/validate.js';
@@ -90,7 +92,7 @@ import {
   sessionProject,
   sessionName,
 } from '../ops/session.js';
-import { brief, followWakes, formatBriefSize, type Wake } from '../ops/hydrate.js';
+import { brief, pull, pullCheck, followWakes, formatBriefSize, type Wake } from '../ops/hydrate.js';
 import { note } from '../ops/note.js';
 import { envelope } from '../ops/write.js';
 import { fmt } from '../ops/fmt.js';
@@ -109,10 +111,9 @@ import { decision, entriesFromFlags, entriesFromJson } from '../ops/decision.js'
 import { formatPlan, step } from '../ops/step.js';
 import { sequenceOf, workOrder } from '../model/order.js';
 import { order } from '../ops/order.js';
-import { formatIntake, intake } from '../model/intake.js';
+import { formatIntake, intake, words } from '../model/intake.js';
 import {
   changeContext,
-  formatChangeContext,
   formatLs,
   siblingsInWorkOrder,
   formatStoreContext,
@@ -365,7 +366,7 @@ function main(argv: string[]): number {
         !!v['follow-up'])) ||
     // code writes with link, unlink, mv, learn and seed; its other verbs and seed --check only read
     (cmd === 'code' && (['link', 'unlink', 'mv', 'learn'].includes(pos[1]) || (pos[1] === 'seed' && !v.check))) ||
-    (cmd === 'brief' && !!v.session) ||
+    (cmd === 'brief' && !!(v.session || process.env.PJMAN_SESSION)) ||
     (cmd === 'context' && !!pos[1] && !!process.env.PJMAN_SESSION);
   // the store names its format: a store newer than this pjman is not written, an older one is migrated first; read
   // under the lock, so a stamp landing from another writer is seen
@@ -417,14 +418,12 @@ type Parsed = ReturnType<typeof parse>;
 function dispatch(v: Parsed['values'], pos: Parsed['positionals'], cmd: string, cwd: string): number {
   switch (cmd) {
     case 'init': {
-      if (v.brief && v.brief !== 'claude-md') throw new CliError('--brief takes claude-md');
       for (const line of init({
         cwd,
         name: v.name,
         adapter: !v['no-adapter'],
         start: !v['no-start'],
         surfaces: surfacesFlag(v.surfaces),
-        brief: v.brief as 'claude-md' | undefined,
         port: v.port ? Number(v.port) : undefined,
         map: v['no-map'] ? false : v.map ? true : undefined,
         product: v.product,
@@ -450,7 +449,6 @@ function dispatch(v: Parsed['values'], pos: Parsed['positionals'], cmd: string, 
           was: r.was,
           changed: r.changed,
           cleared: r.cleared,
-          briefs: r.briefs,
           still_running: r.stillRunning,
           config: r.config,
           dashboard,
@@ -705,6 +703,7 @@ function dispatch(v: Parsed['values'], pos: Parsed['positionals'], cmd: string, 
           log: v.log,
           branch: v.branch,
           full: !!v.full,
+          noBrief: !!v['no-brief'],
           writer: v.writer,
           session: v.session,
           host: v['no-host'] ? null : sessionHost(process.env),
@@ -912,8 +911,22 @@ function dispatch(v: Parsed['values'], pos: Parsed['positionals'], cmd: string, 
           : (hereProduct(store) ?? undefined);
       const nodes = tree(loaded, root);
       if (root && !nodes.length) throw notFound(pos[1], { as: 'product or feature' });
+      // a list: head by default (decision brief-on-disk/depth)
+      const depth = parseDepth(v.depth, 'head');
+      const next = deeper(depth);
       if (v.json) json(nodes);
-      else out(nodes.length ? formatTree(nodes) : 'no products yet: pjman new product <slug> --title <t>');
+      else if (!nodes.length) out('no products yet: pjman new product <slug> --title <t>');
+      else
+        out(
+          formatTree(nodes, 0, depth) +
+            (next
+              ? nextRungLine(
+                  `pjman tree${pos[1] ? ` ${pos[1]}` : ''}${v.all ? ' --all' : ''}`,
+                  depth,
+                  formatTree(nodes, 0, next).length,
+                )
+              : ''),
+        );
       return 0;
     }
     case 'activity': {
@@ -932,6 +945,50 @@ function dispatch(v: Parsed['values'], pos: Parsed['positionals'], cmd: string, 
         since: v.since,
       });
       v.json ? json(a) : out(formatActivity(a, formatEvent));
+      return 0;
+    }
+    case 'find': {
+      const store = scoped(requireStore(cwd, v.store));
+      const text = pos.slice(1).join(' ');
+      if (!text.trim())
+        throw usageError(
+          'usage: pjman find <words…> [--kind <type>] [--feature <key>] [--status <status>] [--limit <n>] [--depth head|gist|full]',
+        );
+      const loaded = loadStore(store);
+      const limit = v.limit === undefined ? 10 : Number(v.limit);
+      if (!Number.isInteger(limit) || limit < 1)
+        throw usageError(`--limit takes a whole number above 0; got '${v.limit}'`);
+      const depth = parseDepth(v.depth, 'head');
+      const found = find(loaded, text, {
+        kind: v.kind,
+        feature: v.feature === undefined ? undefined : resolveArg(loaded, v.feature, { kinds: ['feature'] }),
+        status: v.status,
+        limit,
+      });
+      if (v.json) {
+        json(found.map((r) => ({ ...row(r), printed: printed(r.key) })));
+        return 0;
+      }
+      if (!found.length) {
+        out(`nothing carries ${words(text).length ? text : `${text} (too common a word to find by)`}\n`);
+        return 0;
+      }
+      const at = (r: Rec, d: Depth) =>
+        d === 'head'
+          ? findLine(r, printed) + '\n'
+          : d === 'full'
+            ? r.type === 'change'
+              ? formatChangeAt(changeContext(store, r.key), 'full')
+              : `# ${r.path}\n${show(store, r.key).text}`
+            : r.type === 'change'
+              ? formatChangeAt(changeContext(store, r.key), 'gist')
+              : formatRecordAt(r, 'gist');
+      const first = found[0];
+      const next = deeper(depth);
+      out(
+        found.map((r) => at(r, depth)).join(depth === 'head' ? '' : '\n') +
+          (next ? nextRungLine(`pjman show ${printed(first.key)}`, depth, at(first, next).length) : ''),
+      );
       return 0;
     }
     case 'history': {
@@ -967,14 +1024,18 @@ function dispatch(v: Parsed['values'], pos: Parsed['positionals'], cmd: string, 
         const a = activity(store, loaded, nodes[0].key, {});
         // the node's code: its own files, its children's rolled up (change:capability-code-paths)
         const code = nodeCode(loaded, nodes[0].key, projectDirs(store, toplevel(cwd)));
+        // one node: full by default; head is its tree, gist adds its activity, full its code
+        const depth = parseDepth(v.depth, 'full');
+        const at = (d: Depth) =>
+          formatTree(nodes, 0, d) +
+          (d === 'head' ? '' : '\n' + formatActivity(a, formatEvent)) +
+          (d === 'full' && (code.own.length || code.rolled.length)
+            ? `\n\n## Code\n\n${formatNodeCode(code).join('\n')}`
+            : '');
+        const next = deeper(depth);
         v.json
           ? json({ tree: nodes[0], activity: a, code })
-          : out(
-              formatTree(nodes) +
-                '\n' +
-                formatActivity(a, formatEvent) +
-                (code.own.length || code.rolled.length ? `\n\n## Code\n\n${formatNodeCode(code).join('\n')}` : ''),
-            );
+          : out(at(depth) + (next ? nextRungLine(`pjman context ${pos[1]}`, depth, at(next).length) : ''));
         return 0;
       }
       if (pos[1] && !pos[1].startsWith('project:')) {
@@ -992,7 +1053,16 @@ function dispatch(v: Parsed['values'], pos: Parsed['positionals'], cmd: string, 
             // a change that is not reviewed keeps the view's line
           }
         }
-        v.json ? json(c) : out(formatChangeContext(c));
+        const depth = parseDepth(v.depth, 'full');
+        const next = deeper(depth);
+        v.json
+          ? json(c)
+          : out(
+              formatChangeAt(c, depth) +
+                (next
+                  ? nextRungLine(`pjman context ${printed(c.change.key)}`, depth, formatChangeAt(c, next).length)
+                  : ''),
+            );
         // the session reading it is looking at it: its focus moves there (never its binding). A read never fails for it
         const session = process.env.PJMAN_SESSION;
         if (session) {
@@ -1003,6 +1073,11 @@ function dispatch(v: Parsed['values'], pos: Parsed['positionals'], cmd: string, 
           }
         }
       } else {
+        // the board is a list of changes at their head: a deeper rung is read a change at a time
+        if (v.depth !== undefined && parseDepth(v.depth, 'head') !== 'head')
+          throw usageError(
+            `the board lists each change at its head; read one deeper with pjman context <change> --depth ${v.depth}`,
+          );
         const c = storeContext(store, {
           project: v.all ? null : (pos[1] ?? v.project ?? store.project ?? null),
         });
@@ -1026,13 +1101,15 @@ function dispatch(v: Parsed['values'], pos: Parsed['positionals'], cmd: string, 
           ? nodeCode(loaded, n.record.key, projectDirs(store, toplevel(cwd)))
           : undefined;
       const hasCode = !!code && (code.own.length > 0 || code.rolled.length > 0);
+      const depth = parseDepth(v.depth, 'full');
+      const at = (d: Depth) =>
+        formatNeighbourhood(n, (c) => formatChangeAt(c, d)).trimEnd() +
+        (hasCode && d === 'full' ? `\n\n## Code\n\n${formatNodeCode(code).join('\n')}` : '') +
+        '\n';
+      const next = deeper(depth);
       v.json
         ? json(hasCode ? { ...n, code } : n)
-        : out(
-            formatNeighbourhood(n, formatChangeContext).trimEnd() +
-              (hasCode ? `\n\n## Code\n\n${formatNodeCode(code).join('\n')}` : '') +
-              '\n',
-          );
+        : out(at(depth) + (next ? nextRungLine(`pjman get ${pos[1]}`, depth, at(next).length) : ''));
       return 0;
     }
     case 'intake': {
@@ -1109,13 +1186,21 @@ function dispatch(v: Parsed['values'], pos: Parsed['positionals'], cmd: string, 
           project: store.project,
         }),
       );
+      const depth = parseDepth(v.depth, 'full');
+      const at = (d: Depth) =>
+        d === 'full'
+          ? `# ${r.rec.path}\n${r.text}`
+          : r.rec.type === 'change'
+            ? formatChangeAt(changeContext(store, r.rec.key), d)
+            : formatRecordAt(r.rec, d);
+      const next = deeper(depth);
       v.json
         ? json({
             ...row(r.rec),
             body: r.rec.body,
             ...(r.keyDecision ? { keyDecision: r.keyDecision } : {}),
           })
-        : out(`# ${r.rec.path}\n${r.text}`);
+        : out(at(depth) + (next ? nextRungLine(`pjman show ${printed(r.rec.key)}`, depth, at(next).length) : ''));
       return 0;
     }
     case 'set': {
@@ -1849,10 +1934,37 @@ function dispatch(v: Parsed['values'], pos: Parsed['positionals'], cmd: string, 
       return 0;
     }
     case 'brief': {
-      if (!v.session) {
-        out(briefFor(readUserConfig().surfaces));
+      const rules = briefFor(readUserConfig().surfaces);
+      if (!v.hydrate) {
+        // the pull (change:brief-on-disk): the session from --session, else the shell's PJMAN_SESSION
+        const sid = v.session || process.env.PJMAN_SESSION || undefined;
+        // a block an earlier pjman wrote into Claude Code's always-on file is taken out on the way: the session pulls it now
+        const removed = removeInstalledBrief();
+        if (removed) process.stderr.write(`pjman: removed the brief block from ${removed}; sessions pull it now\n`);
+        if (!sid) {
+          out(rules.trimEnd());
+          process.stderr.write(
+            'pjman: no session named, so the rules alone; a session pulls its own part with PJMAN_SESSION set in its shell, or --session <id> where the harness cannot set it\n',
+          );
+          return 0;
+        }
+        if (v.check) {
+          const c = pullCheck(scoped(requireStore(cwd, v.store)), sid, TOOL_VERSION);
+          json(c.change ? { ...c, printed: printed(c.change) } : c);
+          return 0;
+        }
+        const p = pull(scoped(requireStore(cwd, v.store)), sid, {
+          rules,
+          version: TOOL_VERSION,
+          forceRules: !!v.rules,
+        });
+        v.json
+          ? json({ ...p, text: shortenText(p.text, scopeProduct), part: shortenText(p.part, scopeProduct) })
+          : out(shortenText(p.text, scopeProduct).trimEnd());
         return 0;
       }
+      // what the hook injects each prompt, until it stops pushing (change:brief-on-disk step 8)
+      if (!v.session) throw usageError('usage: pjman brief --hydrate --session <id> [--full] [--json]');
       const store = scoped(requireStore(cwd, v.store));
       const b = brief(store, v.session, { full: !!v.full });
       // the text is what the agent reads, so it names records as the context does inside the product; the rest of the

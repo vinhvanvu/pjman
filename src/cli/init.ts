@@ -25,7 +25,7 @@ import { CliError, notFound } from '../store/util.js';
 import { newActor, newProduct, newProject } from '../ops/new.js';
 import { seedSessionKinds } from '../ops/session-kinds.js';
 import { set } from '../ops/set.js';
-import { installBrief, type BriefTarget } from './brief.js';
+import { removeInstalledBrief } from './brief.js';
 import { askSurfaces, configure, configureLines, SURFACE_LINES } from './configure.js';
 import { FORMAT_VERSION } from '../ops/migrate.js';
 import { stableRoot, start } from './start.js';
@@ -45,8 +45,6 @@ export interface InitOpts {
   /** What runs beside the store; undefined asks on a terminal the first time (else the store alone), and keeps the
    *  answer on a later run. */
   surfaces?: Surfaces;
-  /** Also put the brief in a harness's always-on file. */
-  brief?: BriefTarget;
   port?: number;
   /** Whether the first session should propose a product map: true or false answers; undefined asks on a terminal, else yes. */
   map?: boolean;
@@ -344,12 +342,9 @@ export function init(opts: InitOpts): string[] {
   // who you are: the same read as pjman whoami
   out.push(...formatIdentity(identity(openStore(globalStorePath()))));
   if (opts.adapter) out.push(installClaudeAdapter());
-  if (opts.brief) {
-    const b = installBrief(opts.brief);
-    // the answer given just rewrote it: said once
-    if (!configured.includes(`rewrote the brief in ${b.path}`))
-      out.push(`${b.changed ? 'wrote' : 'kept'} the brief in ${b.path}`);
-  }
+  // a session pulls its brief now: a block an earlier init wrote is taken out
+  const removed = removeInstalledBrief();
+  if (removed) out.push(`removed the pjman brief from ${removed}: a session pulls it with pjman brief`);
   if (opts.start && surfacesReach(surfaces, 'dashboard')) {
     try {
       const s = start({ cwd: opts.cwd, port: opts.port, log: (l) => out.push(l) });

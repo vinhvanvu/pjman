@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { readUserConfig, surfacesReach, type Surfaces } from '../store/config.js';
+import { surfacesReach, type Surfaces } from '../store/config.js';
 
 export const BRIEF = `# pjman
 
@@ -23,22 +23,27 @@ Rules
 7. Nothing harness-specific in a record: no tool, model or session mechanics in names, gists, sections or decisions.
 8. Keys are paths under the product (\`change:<product>/<slug>\`); inside this project the slug alone names a record, as the context prints them; the product segment is for another product's record.
 
-Tickets
-The project may name a tracker (\`pjman where --json\` shows it). Read tickets with the tracker's own tools (Linear's MCP: get_issue, list_issues; GitHub: \`pjman sync github\` with no --from prints the gh command to run) and hand pjman the answer as JSON: \`pjman sync linear --from - <<'EOF' … EOF\` or \`<that gh command> | pjman sync github --from -\`. The ticket becomes a source and, when none binds it, a change with the ticket linked in its Origin and a draft gist; pjman is the source of truth, the ticket one more input to read before writing the change's name, intent and done-when. A ticket named in a prompt (its id, owner/repo#n or its URL; a bare #n never binds) binds its change when the store has one; otherwise you are told to read it and sync, which creates the change. \`pjman refs <text>\` shows what a text refers to.
+Tickets and the product tree, read when the work reaches them: \`pjman help tickets\` (reading a ticket and syncing it in) · \`pjman help product-tree\` (what a feature and a capability are, how a change names them, a product with no map).
+Also: \`pjman find <words>\` (any record by its words, ranked) · \`--depth head|gist|full\` on context, get, show and find · \`pjman help <entity>\` (each entity's create, read, list, update, delete) · \`pjman ls decision --status proposed\` (what waits on a person) · \`pjman show <ref>\` · \`pjman set <ref>… list+=item\` (one item added; -= takes one out) · \`pjman validate\` · the dashboard: \`pjman start\` prints its URL (also in ~/.pjman/serve.json).
+`;
 
-The product tree
-A product is the root; features nest beneath it; projects attach to it. Levels are defined by the question each answers:
+/** The brief's reference sections, read through pjman help when the work reaches them (change:brief-on-disk): the
+ *  rules stay short enough to hand a session whole on any harness. */
+export const GUIDES: Record<string, string> = {
+  tickets: `The project may name a tracker (\`pjman where --json\` shows it). Read tickets with the tracker's own tools (Linear's MCP: get_issue, list_issues; GitHub: \`pjman sync github\` with no --from prints the gh command to run) and hand pjman the answer as JSON: \`pjman sync linear --from - <<'EOF' … EOF\` or \`<that gh command> | pjman sync github --from -\`. The ticket becomes a source and, when none binds it, a change with the ticket linked in its Origin and a draft gist; pjman is the source of truth, the ticket one more input to read before writing the change's name, intent and done-when. A ticket named in a prompt (its id, owner/repo#n or its URL; a bare #n never binds) binds its change when the store has one; otherwise you are told to read it and sync, which creates the change. \`pjman refs <text>\` shows what a text refers to.
+`,
+  'product-tree': `A product is the root; features nest beneath it; projects attach to it. Levels are defined by the question each answers:
 a feature is what the product does for a person, nameable in a sentence a user would recognise; a capability is a distinct
 behaviour a change can add, change or remove, the most specific node a change names (capabilities may nest).
 A change names the features it adds, changes or removes: \`--features "adds feature:<slug>"\` (a bare key means changes);
-name the most specific node. A milestone is a change of kind milestone, and a parent must be one; goals are milestones, not features. \`pjman tree\` shows the product by features with derived status, owners and backlog; \`pjman activity
+name the most specific node. A milestone is a change of kind milestone, and a parent must be one; goals are milestones, not features. \`pjman tree\` shows the product by features with derived status (\`--depth gist\` adds the backlog, \`full\` the owners); \`pjman activity
 <key>\` the motion beneath any node. Create a feature only when the person names a capability, never from a ticket label.
 A product with no map is said so at the top of the context, with what the repository holds. The map comes with the first change
 filed, in the same breath: with docs or code, the change is filed with no feature and the map skill proposes the whole tree in a
 proposed decision naming it, applied only on the go as one batch (\`pjman apply\`; \`pjman undo\` reverts it); a bare repository grows
 its map through intake, a capability under a feature per change. A map that has outgrown its shape ("map outgrown") is regrouped the same way, only when asked.
-Also: \`pjman help <entity>\` (each entity's create, read, list, update, delete) · \`pjman ls decision --status proposed\` (what waits on a person) · \`pjman show <ref>\` · \`pjman set <ref>… list+=item\` (one item added; -= takes one out) · \`pjman validate\` · the dashboard: \`pjman start\` prints its URL (also in ~/.pjman/serve.json).
-`;
+`,
+};
 
 /** The dashboard's clause, said only when the person runs one (change:store-first-surfaces). */
 const DASHBOARD_CLAUSE = ' · the dashboard: `pjman start` prints its URL (also in ~/.pjman/serve.json)';
@@ -51,49 +56,29 @@ export function briefFor(surfaces: Surfaces | undefined): string {
 const OPEN = '<!-- pjman:brief -->';
 const CLOSE = '<!-- /pjman:brief -->';
 
-export type BriefTarget = 'claude-md';
-
-export function briefTargetPath(target: BriefTarget): string {
-  if (target === 'claude-md')
-    return path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'CLAUDE.md');
-  throw new Error(`unknown brief target ${String(target)}`);
+/** Where an earlier pjman wrote the brief (pjman init --brief claude-md). */
+function claudeMdPath(): string {
+  return path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'CLAUDE.md');
 }
 
-/** Rewrite the brief where an earlier install put it, after the answer it reads changed; a file with no brief is left as
- *  it is. Returns the path when it changed. */
-export function refreshInstalledBriefs(): string[] {
-  const changed: string[] = [];
-  for (const target of ['claude-md'] as const) {
-    let text = '';
-    try {
-      text = fs.readFileSync(briefTargetPath(target), 'utf8');
-    } catch {
-      continue;
-    }
-    if (!text.includes(OPEN) || !text.includes(CLOSE)) continue;
-    const r = installBrief(target);
-    if (r.changed) changed.push(r.path);
-  }
-  return changed;
-}
-
-/** Put the brief in a harness's always-on file, between markers; a later install replaces it. Returns the path and whether it changed. */
-export function installBrief(target: BriefTarget): { path: string; changed: boolean } {
-  const file = briefTargetPath(target);
-  const block = `${OPEN}\n${briefFor(readUserConfig().surfaces).trim()}\n${CLOSE}\n`;
-  let text = '';
+/** Take out the brief block an earlier pjman wrote into Claude Code's always-on file: a session pulls the brief now
+ *  (change:brief-on-disk, decision instructions-file), so pjman writes no user file. The rest of the file is kept.
+ *  Returns the path when it changed. */
+export function removeInstalledBrief(): string | null {
+  const file = claudeMdPath();
+  let text: string;
   try {
     text = fs.readFileSync(file, 'utf8');
   } catch {
-    // new file
+    return null;
   }
   const i = text.indexOf(OPEN);
   const j = text.indexOf(CLOSE);
-  let next: string;
-  if (i >= 0 && j > i) next = text.slice(0, i) + block + text.slice(j + CLOSE.length).replace(/^\n/, '');
-  else next = (text ? text.replace(/\n*$/, '\n\n') : '') + block;
-  if (next === text) return { path: file, changed: false };
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, next);
-  return { path: file, changed: true };
+  if (i < 0 || j < i) return null;
+  const next = (text.slice(0, i).replace(/\n+$/, '\n') + text.slice(j + CLOSE.length).replace(/^\n+/, '\n')).replace(
+    /^\n+$/,
+    '',
+  );
+  fs.writeFileSync(file, next.trim() ? next.replace(/\n*$/, '\n') : '');
+  return file;
 }

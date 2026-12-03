@@ -310,7 +310,7 @@ pjman decision <change>/<slug> …         a decision at any size, one commit: c
 pjman step <change> add|start|done|drop|reopen|note|edit|move …   the plan, steps as data; several texts or numbers in one commit
 pjman order [<product>]                  the roadmap's order; with <change> --before|--after|--first|--last|--later, a move in it
 pjman new product|feature …              the product tree: a root, then nested features
-pjman tree [<product>|<feature>]         the product by features: levels, derived status, backlog by project
+pjman tree [<product>|<feature>]         the product by features: levels, derived status (--depth gist: backlog by project)
 pjman activity <ref> [--days 14]         the events beneath a node and what they say: last moved, done, new, blocked, waiting
 pjman history <change|feature> [--node] [--decisions] [--sources] [--all] [--match <words>] [--dropped]   what came before on that part of the product, as an index by node: the changes on the node and on each parent, their decisions and sources when asked for
 pjman set <ref>... field=value | list+=item | list-=item   authored fields: name, gist, status, links, binds, delivers, design; the sections origin, intent, done-when, scope, open-questions, blocked-on, notes; several records in one commit

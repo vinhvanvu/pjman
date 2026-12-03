@@ -77,6 +77,8 @@ export interface StartFlags {
   branch?: string;
   /** The brief in full even when the binding did not move (the conversation lost what it had). */
   full?: boolean;
+  /** No brief: the watermark stays where the session's last pull left it (an adapter whose session pulls its brief). */
+  noBrief?: boolean;
   writer?: string;
   session?: string;
   /** Where the session runs, as the environment the start runs in says (host.ts): written on the record once, at
@@ -205,8 +207,8 @@ export function sessionStart(store: Store, ident: string, flags: StartFlags): St
     return rec;
   };
   place(render('session', data, body));
-  const b = computeBrief(store, id, { full: flags.full, loaded });
-  if (b.mode !== 'none') {
+  const b = flags.noBrief ? null : computeBrief(store, id, { full: flags.full, loaded });
+  if (b && b.mode !== 'none') {
     data.briefed = b.change ? { change: b.change, seq: b.seq, at: b.at } : { seq: b.seq, at: b.at };
     events.push({ op: 'set', key, type: 'session', path: rel, fields: ['briefed'], writer: env.writer });
   }
@@ -214,7 +216,7 @@ export function sessionStart(store: Store, ident: string, flags: StartFlags): St
   fs.writeFileSync(abs, render('session', data, body));
   validateOrUndo(store, [rel], existing ? [] : [rel], prior);
   const commit = finishWrite(store, `pjman: session start ${key}${bound ? ` ${bound}` : ''}`, key, events);
-  return { key, path: rel, created: !existing, bound, observed, brief: b.mode === 'none' ? null : b, commit };
+  return { key, path: rel, created: !existing, bound, observed, brief: !b || b.mode === 'none' ? null : b, commit };
 }
 
 /** Append one line to `## Log`. */
@@ -408,10 +410,17 @@ export function sessionProject(
 export function sessionBriefed(
   store: Store,
   id: string,
-  mark: { change?: string; seq: number; at: string },
+  mark: { change?: string; seq: number; at: string; rules?: string },
 ): { path: string; commit: string | null } {
   const { rec } = load(store, id);
-  const briefed = mark.change ? { change: mark.change, seq: mark.seq, at: mark.at } : { seq: mark.seq, at: mark.at };
+  // the rules version this run pulled stays until a pull hands the rules again (change:brief-on-disk)
+  const rules = mark.rules ?? (rec.data.briefed as { rules?: unknown } | undefined)?.rules;
+  const briefed = {
+    ...(mark.change ? { change: mark.change } : {}),
+    seq: mark.seq,
+    at: mark.at,
+    ...(typeof rules === 'string' ? { rules } : {}),
+  };
   const commit = save(
     store,
     rec,

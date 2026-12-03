@@ -555,6 +555,8 @@ export function loadStore(store: Store, src: Source = indexedSource(store)): Loa
   // sessions/<date>-<id>.md
   for (const f of listDir(path.join(root, 'sessions'))) {
     const rel = path.join('sessions', f);
+    // a session's pulls, in a folder beside its record (change:brief-on-disk): what it was told, never a record
+    if (isDir(rel) && DATED.test(`${f}.md`)) continue;
     const m = DATED.exec(f);
     if (!m) {
       problems.push({
