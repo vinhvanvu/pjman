@@ -2,6 +2,21 @@
 
 Every release, derived from the record: one line per change shipped, in the words the change was written in.
 
+## 0.14.0 — 2026-12-03
+
+### Changed
+
+- **Plain thesis**: One plain statement of what pjman is, said the same in the product record, the README, the package and the brief (change:thesis-line)
+- **Pulled brief**: A session pulls its brief and context through the CLI instead of having them injected; each brief is kept in the store and hooks check the pull happened (change:brief-on-disk)
+
+### Fixed
+
+- **Children bar sorted**: A milestone's children bar draws in dependency order, so done and in-progress segments scatter across it (change:children-bar-sorted)
+
+### Store
+
+- The pulls move: each session's pulls kept in a folder beside its record. After installing, run `pjman migrate` until it reports nothing to migrate (each run makes one move; the stamp comes last).
+
 ## 0.13.0 — 2026-11-30
 
 ### Changed
