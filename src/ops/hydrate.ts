@@ -5,6 +5,8 @@
 // Two signals about a session (decision hydration/binding-follows-writes). Binding is what the session is credited with
 // working on (`changes`, the last one bound); it drives the brief. Focus is what it is looking at: the change whose
 // context it last read, or the change it last wrote; the dock follows it.
+import fs from 'node:fs';
+import path from 'node:path';
 import type { Store } from '../store/config.js';
 import {
   eventsBySession,
@@ -442,7 +444,16 @@ export function pull(
   );
   const part = out.join('\n') + '\n';
   const wrote = b.mode !== 'none' || marked !== opts.version;
-  if (wrote) sessionBriefed(store, session.key, { change: change?.key, seq: b.seq, at: b.at, rules: opts.version });
+  if (wrote) {
+    // what the session was told, kept beside its record in the watermark's commit (decision brief-on-disk/where): the
+    // rules by their version when this pull handed them, the session part in full
+    const dir = path.join(store.root, session.path.replace(/\.md$/, ''));
+    fs.mkdirSync(dir, { recursive: true });
+    const n = fs.readdirSync(dir).filter((f) => /^\d+\.md$/.test(f)).length + 1;
+    const head = `---\nat: '${b.at}'\n${rules ? `rules: '${opts.version}'\n` : ''}---\n\n`;
+    fs.writeFileSync(path.join(dir, `${String(n).padStart(4, '0')}.md`), head + part);
+    sessionBriefed(store, session.key, { change: change?.key, seq: b.seq, at: b.at, rules: opts.version });
+  }
   return {
     session: session.key,
     rules,

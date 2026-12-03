@@ -12,6 +12,9 @@ import { sessionBind } from '../ops/session.js';
 import { PULL_MAX, pull } from '../ops/hydrate.js';
 import { findStore, type Store } from '../store/config.js';
 import { readEvents } from '../store/events.js';
+import { findSession, loadStore } from '../store/records.js';
+import { validate } from '../model/validate.js';
+import { pendingMigration } from '../ops/migrate.js';
 import { change, decisionRec, next } from './shape.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -91,4 +94,29 @@ test('the CLI: the session from PJMAN_SESSION; with none, the rules alone and ho
     execFileSync(process.execPath, [BIN, 'help', 'product-tree'], { encoding: 'utf8' }),
     /a feature is what/,
   );
+});
+
+test('each pull that says something is kept beside the session, in its commit; the loader, validate and find skip it', () => {
+  const dirOf = (id: string) => path.join(store.root, findSession(loadStore(store), id)!.path.replace(/\.md$/, ''));
+  const kept = () => fs.readdirSync(dirOf('me')).toSorted();
+  const before = kept().length;
+  next(store, 'change:cart', 'Weigh the cart', { session: 'session:peer' });
+  const p = pull(store, 'me', { ...opts, version: '1.0.1' });
+  const files = kept();
+  assert.equal(files.length, before + 1);
+  const text = fs.readFileSync(path.join(dirOf('me'), files.at(-1)!), 'utf8');
+  assert.ok(text.endsWith(p.part));
+  assert.doesNotMatch(text, /^rules:/m, 'the rules are kept by version, only on the pull that handed them');
+  assert.match(fs.readFileSync(path.join(dirOf('me'), files[0]), 'utf8'), /^rules: '1\.0\.0'$/m);
+  pull(store, 'me', { ...opts, version: '1.0.1' });
+  assert.equal(kept().length, files.length, 'an unchanged pull keeps nothing');
+  const loaded = loadStore(store);
+  assert.deepEqual(loaded.problems, []);
+  assert.deepEqual(
+    validate(loaded).filter((x) => x.level === 'error'),
+    [],
+  );
+  assert.ok(!loaded.records.some((r) => r.path.includes(`${path.sep}0001.md`)));
+  assert.doesNotMatch(execFileSync(process.execPath, [BIN, 'find', 'Weigh'], { cwd: dir, encoding: 'utf8' }), /0001/);
+  assert.equal(pendingMigration(store), null, 'a new store is stamped in the format that keeps pulls');
 });

@@ -357,7 +357,8 @@ function readEntry(root: string, rel: string): Entry | null {
     return null;
   }
   if (st.isDirectory()) return { path: rel, dir: true, size: 0, mtime: 0, parsed: null, head: null };
-  if (!rel.endsWith('.md'))
+  // a session's pulls (sessions/<date>-<id>/<n>.md) are what it was told, not records: never parsed, never found
+  if (!rel.endsWith('.md') || /^sessions[\\/][^\\/]+[\\/]/.test(rel))
     return { path: rel, dir: false, size: st.size, mtime: st.mtimeMs, parsed: null, head: null };
   const p = parseRecord(fs.readFileSync(path.join(root, rel), 'utf8'));
   const head: Head = { valid: p.hasFrontmatter && p.isMapping && p.errors.length === 0 };

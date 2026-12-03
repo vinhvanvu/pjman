@@ -42,7 +42,8 @@ export type MigrationName =
   | 'session-kinds'
   | 'entire-kinds'
   | 'code-kinds'
-  | 'source-roles';
+  | 'source-roles'
+  | 'pulls';
 
 export interface Migration {
   name: MigrationName;
@@ -111,6 +112,17 @@ export const MIGRATIONS: readonly Migration[] = [
       compareVersions(storeVersion(store), '0.11.0') < 0 && sourceRoleMoves(loadStore(store)).length > 0,
     run: (store, opts) => migrateSourceRoles(store, opts),
     about: 'each source by the part it plays: one primary bound, pull requests delivering, the rest linked',
+  },
+  {
+    // nothing in the store changes shape: the stamp alone says a session may keep its pulls in a folder beside it, so
+    // a pjman from before refuses to write the store instead of reading those files as sessions (change:brief-on-disk)
+    name: 'pulls',
+    since: '0.14.0',
+    pending: () => false,
+    run: () => {
+      throw new Error('the pulls move is the stamp alone');
+    },
+    about: "each session's pulls kept in a folder beside its record",
   },
 ];
 
