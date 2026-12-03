@@ -2,8 +2,8 @@
 // messages/module-asks-the-server). For the session's life it reads one follower, `pjman wakes --session <id> --follow`,
 // which prints a line for each event that wakes this session: a decision on its bound change set decided, a note on
 // that change or on the session itself. On a line it submits one line naming what woke it, as a turn of its own that
-// the harness runs once the session is idle; the plugin's prompt hook then briefs as on any prompt, which carries the
-// decision or the note and moves the watermark. Everything else waits for the person's next prompt.
+// the harness runs once the session is idle; the plugin's prompt hook then says, as on any prompt, that news waits, and
+// the session pulls it with pjman brief. Everything else waits for the person's next prompt.
 import type { EngineInterface, HookStream, ProcessSpawnChunk, ProcessSpawnResult, Register } from 'claude-code';
 import { clearNow, registerNow } from './now.ts';
 
@@ -49,9 +49,9 @@ async function start($: EngineInterface): Promise<void> {
     const why = [...new Set(queued)];
     queued = [];
     try {
-      // resolves as the turn starts: the prompt hook has briefed by then, so a later line is a new wake
+      // resolves as the turn starts: the prompt hook has checked by then, so a later line is a new wake
       await $.prompt.submit({
-        text: `pjman: ${why.join('; ')}. The pjman brief with this turn carries it; act on it as the record now says.`,
+        text: `pjman: ${why.join('; ')}. Run \`pjman brief\` to read it, then act on it as the record now says.`,
       });
     } catch (err) {
       $.ui.log(`pjman: the wake was not submitted (${String(err)})`, { to: 'debug' });

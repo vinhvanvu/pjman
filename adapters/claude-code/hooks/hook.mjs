@@ -215,7 +215,7 @@ function loadState(sid) {
   try {
     return JSON.parse(fs.readFileSync(stateFile(sid), 'utf8'));
   } catch {
-    return { acted: 0, edited: 0, bound: null, observed: [], pane: null, seq: undefined, briefs: [] };
+    return { acted: 0, edited: 0, bound: null, observed: [], pane: null, seq: undefined };
   }
 }
 function saveState(sid, st) {
@@ -824,6 +824,58 @@ function readStdin() {
 // is pointed to, and the person is told the brief was cut
 const CONTEXT_MAX = 9500;
 
+// --- the pull check (change:brief-on-disk) --------------------------------------------------------
+// The session pulls its brief itself (pjman brief); the hook watches for the pull in the shell's output and holds the
+// first edit or store write once until it has happened, handing the brief over in the refusal (decision carry).
+
+/** A shell command that writes the store: what the gate holds, besides the editing tools. */
+const STORE_WRITE =
+  /\bpjman\s+(?:--\S+(?:\s+\S+)?\s+)*(?:init|new|set|note|session|mv|rm|fmt|sync|order|apply|undo|migrate|step|decision)\b/;
+/** The pull: `pjman brief`, not its --hydrate or --check forms. */
+const PULL = /\bpjman\s+(?:--\S+(?:\s+\S+)?\s+)*brief\b(?![^\n;&|]*--(?:hydrate|check)\b)/;
+/** A read of a change: its context, or the getter or show on it. */
+const READ = /\bpjman\s+(?:--\S+(?:\s+\S+)?\s+)*(?:context|get|show)\s+(?!-)(\S+)/g;
+
+/** Whether a key as written (change:x, x, change:p/x) names the bound change (change:p/x). */
+function namesChange(arg, bound) {
+  const a = arg.replace(/^['"]|['"]$/g, '');
+  return (
+    a === bound ||
+    a
+      .replace(/^change:/, '')
+      .split('/')
+      .pop() === bound.split('/').pop()
+  );
+}
+
+/** What the session has yet to pull: its brief (with the rules after a run began again), and its bound change. */
+function pullDue(st) {
+  return !st.pulled || (st.bound && st.contextOf !== st.bound);
+}
+
+/** The refusal that carries the brief: the hook pulls it as the session, so the retry finds it pulled. */
+function pullRefusal(st, mainSid, cwd, env, tool) {
+  const pulled = st.pulled
+    ? null
+    : tryPjman(['brief', '--session', mainSid, ...(st.rulesDue ? ['--rules'] : [])], {
+        cwd,
+        env: { ...env, PJMAN_SESSION: `session:${mainSid}` },
+      });
+  if (pulled) {
+    st.pulled = true;
+    st.rulesDue = false;
+  }
+  const what = tool === 'Bash' ? 'store write' : 'edit';
+  const parts = [
+    `pjman: this ${what} was held once because the session had not pulled its brief. Retry it once you have read what follows.`,
+  ];
+  if (pulled) parts.push(pulled.trimEnd());
+  else if (!st.pulled) parts.push('Run `pjman brief` first.');
+  if (st.bound && st.contextOf !== st.bound)
+    parts.push(`Read the change this session is bound to before writing: pjman context ${st.bound}`);
+  return parts.join('\n\n');
+}
+
 function emitContext(event, text) {
   if (!text) return;
   const capped =
@@ -1081,35 +1133,6 @@ function createFromTracker(r, { cwd, env }) {
   return n?.changes?.[0]?.change?.key ?? null;
 }
 
-/** The brief for this session: what the store has for it since its last brief, composed and recorded by the tool. Its
- *  size is kept for the person, shown with the receipt when the turn ends. */
-function briefFor(st, sid, cwd, env, full = false) {
-  return briefText(
-    st,
-    tryPjman(['brief', '--hydrate', '--session', sid, '--json', ...(full ? ['--full'] : [])], { cwd, env, json: true }),
-  );
-}
-function briefText(st, b) {
-  if (!b || b.mode === 'none' || !b.text) return '';
-  st.briefs = [
-    ...(st.briefs ?? []),
-    {
-      mode: b.mode,
-      change: b.printed ?? b.change,
-      lines: b.size.lines,
-      tokens: b.size.tokens,
-      cut: b.text.length > CONTEXT_MAX,
-    },
-  ];
-  return b.text;
-}
-
-/** The session's start. The view docks first, the pane parked on the product's bridge (one already on this session or
- *  already parked is left), and follows the session only when the start binds a change from the branch; then the reads
- *  run side by side (the brief, the board, who the person is, the
- *  receipt's watermark, the branch's change, the done changes for the worktree scan, the open pull request); then the
- *  writes one after another (the session record, its log line, the binding from the branch, the session's brief). The
- *  stale worktrees, matched from the store's done changes, go ahead of the board so the harness's cap cannot cut them. */
 /** The plugin refreshes itself after an upgrade of the install it was copied from (brew upgrade, a new npm copy): Claude
  *  Code runs a cached copy, so when the marketplace's folder carries another version than this copy, the refresh runs
  *  detached, once per version, and the session is told the new hooks load at the next session or /reload-plugins. */
@@ -1144,18 +1167,16 @@ function refreshPlugin() {
   }
 }
 /** The one fixed line pjman carries on this harness, whose plugin cannot ship an instructions file (change:brief-on-disk,
- *  decision instructions-file): the session pulls its brief itself. */
-const PULL_LINE =
-  "pjman: before anything else this run, run `pjman brief` (PJMAN_SESSION is set in your shell): it hands you the rules and this session's part; pull more with pjman context, pjman get or pjman find.\n\n";
+ *  decision instructions-file): the session pulls its brief itself; with --rules when the run began again. */
+function pullLine(rulesDue) {
+  return `pjman: before anything else this run, run \`pjman brief${rulesDue ? ' --rules' : ''}\` (PJMAN_SESSION is set in your shell): it hands you the rules and this session's part; pull more with pjman context, pjman get or pjman find. An edit made before it is held once.\n\n`;
+}
 async function sessionStart(input, store, sid, env, st, cwd) {
   const isMain = !input.agent_id;
   const source = input.source || 'startup';
   const docking = isMain ? parkView(sid, cwd, store, source) : Promise.resolve();
   const branch = isMain ? currentBranch(cwd) : null;
   const read = await promiseObject({
-    // the rules alone: the session's own part reaches it through the session start below
-    brief: pjmanAsync(['brief'], { cwd, env: { PJMAN_SESSION: '' } }),
-    context: pjmanAsync(['context'], { cwd }),
     receipt: st.seq === undefined ? pjmanAsync(['events', '--receipt', '--json'], { cwd, json: true }) : null,
     who:
       isMain && (source === 'startup' || source === 'clear')
@@ -1179,7 +1200,8 @@ async function sessionStart(input, store, sid, env, st, cwd) {
     compact: 'context compacted and rehydrated',
     fork: 'session forked; context rehydrated',
   };
-  const rehydrated = source === 'resume' || source === 'compact' || source === 'clear';
+  // a run begins (again): its pull is due, with the rules when the conversation lost them (change:brief-on-disk)
+  if (isMain) Object.assign(st, { pulled: false, contextOf: null, pullHeld: false, rulesDue: source !== 'startup' });
   const start = await pjmanAsync(
     [
       'session',
@@ -1192,7 +1214,7 @@ async function sessionStart(input, store, sid, env, st, cwd) {
       '--log',
       started[source] ?? `session started (${source})`,
       ...(isMain && !st.bound && branch ? ['--branch', branch] : []),
-      ...(rehydrated && st.bound ? ['--full'] : []),
+      '--no-brief', // the session pulls its brief: the watermark stays where its last pull left it
       '--json',
     ],
     { cwd, env, json: true },
@@ -1208,9 +1230,8 @@ async function sessionStart(input, store, sid, env, st, cwd) {
   if (st.bound) taken(st, st.bound);
   if (start.observed && st.bound) st.observed.push(`${st.bound}|${start.observed}@${branch}`);
   let text =
-    PULL_LINE +
-    (read.brief ?? '') +
-    `\n---\npjman store: ${store.root}; project ${store.project ?? '(none)'}. This run is session:${sid}; records it writes carry that session.\n\n`;
+    pullLine(st.rulesDue) +
+    `pjman store: ${store.root}; project ${store.project ?? '(none)'}. This run is session:${sid}; records it writes carry that session.\n\n`;
   if (isMain && (source === 'startup' || source === 'clear')) text += refreshPlugin();
   // the dock is said once, the first time it can open, with the line that turns it off (decision pjman-24/dock-off-switch)
   if (isMain && dockOn() && store.project && !fs.existsSync(path.join(dockDir(), '.told'))) {
@@ -1224,9 +1245,7 @@ async function sessionStart(input, store, sid, env, st, cwd) {
     text += `This session started outside any registered repository (${input.cwd || process.cwd()}). It is recorded with no project until a tool call lands in one: edit a file there or \`cd\` into it in a shell command, and the session is resolved to that project. Run pjman from inside the repository you work in, so its writes resolve to that project.\n\n`;
   const stale = isMain ? staleWorktreesText(staleWorktrees(cwd, read.done ?? [])) : '';
   if (stale) text += `${stale}\n---\n`;
-  text += read.context ?? '';
-  const b = briefText(st, start.brief);
-  if (b) text += `\n---\n${start.bound ? 'Bound from the branch.\n' : ''}${b}`;
+  if (start.bound) text += `Bound from the branch to ${start.bound}.\n`;
   // who the person is: only what is off is said, with the command that resolves it
   if (read.who?.notices?.length)
     text += `\n---\nIdentity (pjman whoami):\n${read.who.notices.map((n) => `- ${n}`).join('\n')}\nOffer the command to the person.\n`;
@@ -1334,13 +1353,54 @@ async function main() {
       // session itself, and is named from what it read (change:unbound-sessions)
       if (!st.bound && found?.sources?.length && observeKeys(st, sid, cwd, env, found.sources) > 0)
         nameUnbound(st, sid, cwd, env);
-      // the brief: in full when the binding moved, else what changed since the last one; nothing when nothing did
-      const b = briefFor(st, sid, cwd, env);
-      if (b) parts.push(b);
+      // the turn notice (decision brief-on-disk/turn-notice): one fixed line when the binding moved, news waits or the
+      // rules changed, and the check re-armed by it; the content itself is pulled
+      const c = input.agent_id
+        ? null
+        : tryPjman(['brief', '--check', '--session', sid, '--json'], { cwd, env, json: true });
+      const seen = c && JSON.stringify([c.change, c.moved, c.news, c.rules]);
+      // said once: a notice the session left unpulled is not said again until something more arrives
+      if (c && (c.moved || c.news > 0 || c.rules) && seen !== st.noticed) {
+        st.noticed = seen;
+        const what = [
+          c.moved && c.change ? `bound to ${c.printed ?? c.change}` : null,
+          c.news > 0 ? `${c.news} new on ${c.printed ?? c.change ?? 'this session'}` : null,
+          c.rules ? 'the rules changed' : null,
+        ].filter(Boolean);
+        parts.push(`pjman: ${what.join(' · ')} · run \`pjman brief${c.rules ? ' --rules' : ''}\` before writing`);
+        Object.assign(st, { pulled: false, pullHeld: false });
+        if (c.moved) st.contextOf = null;
+        if (c.rules) st.rulesDue = true;
+      }
       emitContext(EVENT, parts.join('\n---\n'));
       saveState(sid, st);
       if (!input.agent_id) await promptedView(sid, cwd, st); // the person is on this session: the workspace's pane goes there
       if (!input.agent_id) await followPrompted(sid); // and the follow window
+      return;
+    }
+    case 'PreToolUse': {
+      // the gate (change:brief-on-disk): an edit, or a shell call writing the store, is held once while the session has
+      // not pulled its brief and read its bound change; a subagent goes by its parent's pull
+      const command = String(input.tool_input?.command ?? '');
+      if (input.tool_name === 'Bash' && !STORE_WRITE.test(command)) return;
+      const ownSid = input.agent_id ? mainSid : sid;
+      const own = input.agent_id ? loadState(mainSid) : st;
+      if (!pullDue(own) || own.pullHeld) return;
+      own.pullHeld = true; // refuse once, then allow
+      const reason = pullRefusal(own, mainSid, cwd, env, input.tool_name);
+      note(
+        `held ${input.tool_name} once: the session had not pulled its brief${own.pulled ? ' (pulled in the refusal)' : ''}`,
+      );
+      process.stdout.write(
+        JSON.stringify({
+          hookSpecificOutput: {
+            hookEventName: 'PreToolUse',
+            permissionDecision: 'deny',
+            permissionDecisionReason: reason,
+          },
+        }),
+      );
+      saveState(ownSid, own);
       return;
     }
     case 'PostToolUse': {
@@ -1349,6 +1409,18 @@ async function main() {
       const storeWrite =
         /\bpjman\s+(?:--\S+(?:\s+\S+)?\s+)*(?:init|new|set|note|session|mv|rm|fmt|sync|order|apply|undo|migrate)\b/;
       if (input.tool_name !== 'Bash' || storeWrite.test(String(input.tool_input?.command ?? ''))) st.acted += 1;
+      // the pull, seen in what the shell printed: the session line says it reached this session; the rules, when a run
+      // that began again was due them (change:brief-on-disk)
+      if (input.tool_name === 'Bash') {
+        const command = String(input.tool_input?.command ?? '');
+        const response = input.tool_response;
+        const printed = typeof response === 'string' ? response : String(response?.stdout ?? '');
+        if (PULL.test(command) && /^pjman: this run is session:/m.test(printed)) {
+          if (/^# pjman$/m.test(printed)) st.rulesDue = false;
+          if (!st.rulesDue) st.pulled = true;
+        }
+        for (const m of command.matchAll(READ)) if (st.bound && namesChange(m[1], st.bound)) st.contextOf = st.bound;
+      }
       st.tools = (st.tools ?? 0) + 1; // the turn ran a tool: a session bound to nothing is named before it stops (Stop)
       // a decision written this turn answers the questions the reply may end on (Stop); the harness's own question prompt is a
       // question put to the person, to be recorded the same way
@@ -1509,18 +1581,11 @@ async function main() {
         if (r) {
           // the receipt is read by the person inside the project: its lines and the briefs' changes come printed by the tool
           const lines = r.lines;
-          // what the agent was handed this turn, by size (the brief has no ceiling; the person sees what it cost)
-          const briefed = (st.briefs ?? []).map(
-            (b) =>
-              `${b.mode === 'full' ? 'full context' : 'what changed'} on ${b.change}: ${b.lines} line${b.lines === 1 ? '' : 's'}, ~${b.tokens} tokens${b.cut ? ' (cut by the harness at 10,000 characters)' : ''}`,
-          );
           const blocks = [];
-          if (briefed.length) blocks.push(`pjman briefed:\n${briefed.map((l) => `- ${l}`).join('\n')}`);
           if (lines.length && st.seq !== undefined)
             blocks.push(`pjman recorded:\n${lines.map((l) => `- ${l}`).join('\n')}`);
           if (blocks.length) process.stdout.write(JSON.stringify({ systemMessage: blocks.join('\n') }));
           st.seq = r.seq;
-          st.briefs = [];
         }
       }
       saveState(sid, st);

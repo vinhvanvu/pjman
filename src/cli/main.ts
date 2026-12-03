@@ -92,7 +92,7 @@ import {
   sessionProject,
   sessionName,
 } from '../ops/session.js';
-import { brief, pull, followWakes, formatBriefSize, type Wake } from '../ops/hydrate.js';
+import { brief, pull, pullCheck, followWakes, formatBriefSize, type Wake } from '../ops/hydrate.js';
 import { note } from '../ops/note.js';
 import { envelope } from '../ops/write.js';
 import { fmt } from '../ops/fmt.js';
@@ -703,6 +703,7 @@ function dispatch(v: Parsed['values'], pos: Parsed['positionals'], cmd: string, 
           log: v.log,
           branch: v.branch,
           full: !!v.full,
+          noBrief: !!v['no-brief'],
           writer: v.writer,
           session: v.session,
           host: v['no-host'] ? null : sessionHost(process.env),
@@ -1914,14 +1915,19 @@ function dispatch(v: Parsed['values'], pos: Parsed['positionals'], cmd: string, 
       if (!v.hydrate) {
         // the pull (change:brief-on-disk): the session from --session, else the shell's PJMAN_SESSION
         const sid = v.session || process.env.PJMAN_SESSION || undefined;
+        // a block an earlier pjman wrote into Claude Code's always-on file is taken out on the way: the session pulls it now
+        const removed = removeInstalledBrief();
+        if (removed) process.stderr.write(`pjman: removed the brief block from ${removed}; sessions pull it now\n`);
         if (!sid) {
-          // what the hook reads at every session start: a block an earlier pjman wrote is taken out on the way
-          const removed = removeInstalledBrief();
-          if (removed) process.stderr.write(`pjman: removed the brief block from ${removed}; sessions pull it now\n`);
           out(rules.trimEnd());
           process.stderr.write(
             'pjman: no session named, so the rules alone; a session pulls its own part with PJMAN_SESSION set in its shell, or --session <id> where the harness cannot set it\n',
           );
+          return 0;
+        }
+        if (v.check) {
+          const c = pullCheck(scoped(requireStore(cwd, v.store)), sid, TOOL_VERSION);
+          json(c.change ? { ...c, printed: printed(c.change) } : c);
           return 0;
         }
         const p = pull(scoped(requireStore(cwd, v.store)), sid, {

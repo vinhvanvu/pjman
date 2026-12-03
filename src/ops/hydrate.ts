@@ -463,3 +463,22 @@ export function pull(
     wrote,
   };
 }
+
+/** What a session has to pull, read without writing (decision brief-on-disk/turn-notice): the change it is bound to,
+ *  whether the binding moved since its last pull, how many lines of news wait, whether the rules changed. */
+export function pullCheck(
+  store: Store,
+  id: string,
+  version: string,
+): { change?: string; moved: boolean; news: number; rules: boolean } {
+  const loaded = loadStore(store);
+  const b = computeBrief(store, id, { loaded });
+  const session = findSession(loaded, id.replace(/^session:/, ''))!;
+  const marked = (session.data.briefed as { rules?: unknown } | undefined)?.rules;
+  return {
+    change: b.change ?? boundOf(loaded, session)?.key,
+    moved: b.mode === 'full',
+    news: b.mode === 'delta' ? b.lines.length + (b.notes?.length ?? 0) + b.neighbours.length : 0,
+    rules: typeof marked === 'string' && marked !== version,
+  };
+}

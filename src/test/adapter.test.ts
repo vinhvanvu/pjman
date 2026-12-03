@@ -76,10 +76,11 @@ before(() => {
   change(store, 'eight-week-test', { title: 'The test', summary: 's', writer: 'person:tester' });
 });
 
-test('SessionStart creates the session record and injects the board', () => {
+test('SessionStart creates the session record and hands the pull line; the board and the brief are pulled', () => {
   const ctx = context(hook('SessionStart', { source: 'startup' }));
+  assert.match(ctx, /^pjman: before anything else this run, run `pjman brief` /);
   assert.match(ctx, /This run is session:sess-a/);
-  assert.match(ctx, /change:eight-week-test/);
+  assert.doesNotMatch(ctx, /# project:|# pjman\n/);
   const rec = loadStore(store).byKey.get('session:sess-a')![0];
   assert.equal(rec.data.agent, 'agent:claude-code');
   assert.equal(rec.data.on_behalf_of, undefined);
@@ -123,14 +124,14 @@ test('a prompt that binds keeps no Markdown view beside the session: the dashboa
   assert.equal(st.watcher, undefined);
 });
 
-test('a prompt naming a change binds it and injects its context once', () => {
+test('a prompt naming a change binds it and says so once', () => {
   assert.equal(hook('UserPromptSubmit', { prompt: 'hello' }), '');
   assert.equal(hook('UserPromptSubmit', { prompt: 'work on the eight-week-test now' }), '');
   assert.equal(hook('UserPromptSubmit', { prompt: 'again change:eight-week-test' }), '');
   assert.deepEqual(loadStore(store).byKey.get('session:sess-a')![0].data.changes, ['change:project/eight-week-test']);
 });
 
-test('a prompt naming several changes binds none and says so; the turn shows the person what the brief cost', () => {
+test('a prompt naming several changes binds none and says so; a bind is one notice line, said once', () => {
   change(store, 'other-work', { title: 'Other', summary: 's', writer: 'person:tester' });
   const at = (input: Record<string, unknown>) => hook('UserPromptSubmit', { session_id: 'sess-m', ...input });
   hook('SessionStart', { session_id: 'sess-m', source: 'startup' });
@@ -141,12 +142,9 @@ test('a prompt naming several changes binds none and says so; the turn shows the
   );
   assert.equal(loadStore(store).byKey.get('session:sess-m')![0].data.changes, undefined);
   const full = context(at({ prompt: 'now change:other-work' }));
-  assert.match(full, /^pjman brief: this session is bound to change:other-work; its context in full\./);
-  const stop = JSON.parse(hook('Stop', { session_id: 'sess-m', last_assistant_message: 'ok' })) as {
-    systemMessage: string;
-  };
-  assert.match(stop.systemMessage, /^pjman briefed:\n- full context on change:other-work: \d+ lines, ~\d+ tokens/);
-  // the next turn's brief starts after this one: nothing new, nothing said
+  assert.equal(full, 'pjman: bound to change:other-work · run `pjman brief` before writing');
+  assert.doesNotMatch(hook('Stop', { session_id: 'sess-m', last_assistant_message: 'ok' }), /briefed/);
+  // the notice is not said again while nothing more arrives
   assert.equal(at({ prompt: 'carry on' }), '');
 });
 
@@ -515,12 +513,9 @@ test('a subagent is a child session with parent', () => {
   assert.match(child.sections.get('Log')!, /Found three files/);
 });
 
-test('compaction rehydrates the bound change; the store stays valid', () => {
+test('compaction asks for the pull again with the rules; the store stays valid', () => {
   const ctx = context(hook('SessionStart', { source: 'compact' }));
-  assert.match(
-    ctx,
-    /pjman brief: this session is bound to change:eight-week-test; its context in full\.\n\n# change:eight-week-test/,
-  );
+  assert.match(ctx, /^pjman: before anything else this run, run `pjman brief --rules` /);
   hook('SessionEnd', { reason: 'other' });
   assert.deepEqual(
     validate(loadStore(store)).filter((p) => p.level === 'error'),
@@ -606,10 +601,7 @@ test('a ticket id or URL in the prompt binds the change that binds it; in a proj
   // once the sync (here: the record) exists, the id binds it
   change(g, 'abc-1234', { title: 'ABC-1234', summary: 's', project: 'project:work', binds: ['linear:ABC-1234'] });
   const ctx = context(at('continue ABC-1234'));
-  assert.match(
-    ctx,
-    /^pjman brief: this session is bound to change:abc-1234; its context in full\.\n\n# change:abc-1234 — ABC-1234/,
-  );
+  assert.equal(ctx, 'pjman: bound to change:abc-1234 · run `pjman brief` before writing');
   assert.deepEqual(loadStore(g).byKey.get('session:sess-t')![0].data.changes, ['change:work/abc-1234']);
   // the record says how the change relates to the ticket that led to it, as refs and get name it
   const logOf = () => loadStore(g).byKey.get('session:sess-t')![0].sections.get('Log') ?? '';
@@ -637,16 +629,16 @@ test('a ticket id or URL in the prompt binds the change that binds it; in a proj
   assert.equal(atGh('fix #12 first'), '');
   assert.equal(atGh('look at [Image #12]'), '');
   assert.ok(!loadStore(g).byKey.has('change:work/app-12'));
-  assert.match(
+  assert.equal(
     context(atGh('fix acme/app#12 first')),
-    /^pjman brief: this session is bound to change:app-12; its context in full\.\n\n# change:app-12 — Twelve/,
+    'pjman: bound to change:app-12 · run `pjman brief` before writing',
   );
   const twelve = loadStore(g).byKey.get('change:work/app-12')![0];
   // the hook syncs the new ticket and the sync binds its one change (reason created, change:pjman-21); the line names the ticket
   assert.match(logOf(), /bound change:work\/app-12 \(created; binds github-issue:acme\/app#12\)/);
   assert.deepEqual(twelve.data.binds, ['github-issue:acme/app#12']);
   assert.equal(twelve.data.writer, 'agent:github-sync');
-  assert.equal(atGh('and https://github.com/acme/app/issues/12 again'), ''); // already hydrated: bound, no second injection
+  assert.equal(atGh('and https://github.com/acme/app/issues/12 again'), ''); // already bound and said: nothing said again
   assert.deepEqual(loadStore(g).byKey.get('session:sess-t')![0].data.changes, [
     'change:work/abc-1234',
     'change:work/app-12',
@@ -700,10 +692,7 @@ test('a session in an unregistered git repository registers it and gets the brie
   fs.mkdirSync(auto, { recursive: true });
   execFileSync('git', ['init', '-q'], { cwd: auto });
   const ctx = context(hook('SessionStart', { cwd: auto, session_id: 'sess-auto', source: 'startup' }));
-  assert.match(
-    ctx,
-    /^pjman: before anything else this run, run `pjman brief`[^\n]*\n\n# pjman\n\npjman is a CLI for coding agents/,
-  );
+  assert.match(ctx, /^pjman: before anything else this run, run `pjman brief`[^\n]*\n\npjman store: /);
   assert.match(ctx, /project project:auto\./);
   assert.ok(loadStore(findStore(auto)!).byKey.has('project:auto'));
   const cfg = path.join(env.PJMAN_HOME, 'config.yaml');
@@ -887,7 +876,7 @@ test("a session bound to one change and standing in another's worktree observes 
   );
 });
 
-test('SessionStart names the worktrees whose change is done and whose branch is merged, from the store, ahead of the board', () => {
+test('SessionStart names the worktrees whose change is done and whose branch is merged, from the store', () => {
   const trees = path.join(tmp, 'trees');
   fs.mkdirSync(trees, { recursive: true });
   const git = (args: string[], cwd = trees) =>
@@ -923,7 +912,6 @@ test('SessionStart names the worktrees whose change is done and whose branch is 
   const ctx = context(hook('SessionStart', { cwd: trees, session_id: 'sess-trees', source: 'startup' }));
   const at = ctx.indexOf('Worktrees whose change is done and whose branch is merged');
   assert.ok(at >= 0, ctx);
-  assert.ok(at < ctx.indexOf('# project:trees'), 'the stale worktrees come ahead of the board');
   const oldDir = fs.realpathSync(path.join(trees, '.claude', 'worktrees', 'old-thing')); // git prints the real path
   assert.ok(
     ctx.includes(
@@ -1626,4 +1614,37 @@ test('a turn arms the repository sync for a commit, merge or pull, not for one t
     'git log --grep commit',
   ])
     assert.equal(armed(no), false, no);
+});
+
+test('an edit or a store write before the pull is held once with the brief; a pull seen in the shell lets them through; compaction re-arms with the rules', () => {
+  const at = (event: string, input: Record<string, unknown>) => hook(event, { session_id: 'sess-g', ...input });
+  const held = (out: string) =>
+    (JSON.parse(out) as { hookSpecificOutput: { permissionDecision: string; permissionDecisionReason: string } })
+      .hookSpecificOutput;
+  at('SessionStart', { source: 'startup' });
+  assert.equal(at('PreToolUse', { tool_name: 'Bash', tool_input: { command: 'ls' } }), '', 'a read passes');
+  const first = held(at('PreToolUse', { tool_name: 'Edit', tool_input: { file_path: 'a.ts' } }));
+  assert.equal(first.permissionDecision, 'deny');
+  assert.match(first.permissionDecisionReason, /^pjman: this edit was held once/);
+  assert.match(first.permissionDecisionReason, /^# pjman$/m, 'the first pull carries the rules');
+  assert.match(first.permissionDecisionReason, /^pjman: this run is session:sess-g/m);
+  assert.equal(at('PreToolUse', { tool_name: 'Edit', tool_input: { file_path: 'a.ts' } }), '', 'the retry passes');
+  // compaction: due again, with the rules; a subagent goes by its parent's pull
+  at('SessionStart', { source: 'compact' });
+  const sub = held(
+    at('PreToolUse', { agent_id: 'sub-g', tool_name: 'Bash', tool_input: { command: 'pjman set x a=b' } }),
+  );
+  assert.match(sub.permissionDecisionReason, /^pjman: this store write was held once/);
+  assert.match(sub.permissionDecisionReason, /^# pjman$/m, 'the rules again after compaction');
+  assert.equal(at('PreToolUse', { tool_name: 'Write', tool_input: {} }), '', 'held once for the run, then allowed');
+  // a pull the session ran itself, seen in what the shell printed
+  at('SessionStart', { source: 'resume' });
+  at('PostToolUse', {
+    tool_name: 'Bash',
+    tool_input: { command: 'pjman brief --rules' },
+    tool_response: {
+      stdout: '# pjman\n\nrules\n\npjman: this run is session:sess-g; records it writes carry that session.\n',
+    },
+  });
+  assert.equal(at('PreToolUse', { tool_name: 'Edit', tool_input: {} }), '', 'pulled: nothing held');
 });
