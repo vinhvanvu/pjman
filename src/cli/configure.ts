@@ -12,7 +12,6 @@ import {
   writeUserConfig,
 } from '../store/config.js';
 import { CliError } from '../store/util.js';
-import { refreshInstalledBriefs } from './brief.js';
 import { readServeAddress } from '../server/server.js';
 
 /** What each rung runs, one line each, as the question and the report print them. */
@@ -62,7 +61,6 @@ export interface ConfigureResult {
   /** The finer switches an earlier config held that the dock answer cleared (`dock: false`, `follow_window: false`). */
   cleared: string[];
   /** The always-on files whose brief was rewritten for the new answer. */
-  briefs: string[];
   /** The answer before this run. */
   was: Surfaces;
   changed: boolean;
@@ -108,7 +106,6 @@ export function configure(opts: {
     was,
     changed,
     cleared,
-    briefs: changed ? refreshInstalledBriefs() : [],
     stillRunning: changed && !surfacesReach(surfaces, 'dashboard') && readServeAddress() !== null,
     config: userConfigPath(),
   };
@@ -118,7 +115,6 @@ export function configure(opts: {
 export function configureLines(r: ConfigureResult): string[] {
   return [
     ...(r.cleared.length ? [`cleared ${r.cleared.join(', ')}: the dock answer turns the whole dock on`] : []),
-    ...r.briefs.map((b) => `rewrote the brief in ${b}`),
     ...(r.stillRunning ? ['a dashboard is still running; pjman stop stops it'] : []),
   ];
 }

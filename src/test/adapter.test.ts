@@ -700,7 +700,10 @@ test('a session in an unregistered git repository registers it and gets the brie
   fs.mkdirSync(auto, { recursive: true });
   execFileSync('git', ['init', '-q'], { cwd: auto });
   const ctx = context(hook('SessionStart', { cwd: auto, session_id: 'sess-auto', source: 'startup' }));
-  assert.match(ctx, /^# pjman\n\npjman is a CLI for coding agents/);
+  assert.match(
+    ctx,
+    /^pjman: before anything else this run, run `pjman brief`[^\n]*\n\n# pjman\n\npjman is a CLI for coding agents/,
+  );
   assert.match(ctx, /project project:auto\./);
   assert.ok(loadStore(findStore(auto)!).byKey.has('project:auto'));
   const cfg = path.join(env.PJMAN_HOME, 'config.yaml');

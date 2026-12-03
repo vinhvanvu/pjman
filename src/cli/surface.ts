@@ -24,7 +24,6 @@ export const FLAG_TYPES = {
   'no-start': { type: 'boolean' },
   surfaces: { type: 'string' },
   'no-adapter': { type: 'boolean' },
-  brief: { type: 'string' },
   open: { type: 'boolean' },
   all: { type: 'boolean' },
   project: { type: 'string' },
@@ -805,9 +804,9 @@ export const COMMANDS: Command[] = [
     about:
       'the whole onboarding: join the global store (~/.pjman/store, its own git repository), register this repository as a project under a product (one made with its name, or --product names an existing one), set the actor (a person keyed by their handle, from the committer name else the machine account name, holding their git email as an account), ask what runs beside the store the first time (the store alone, the dashboard too, or the dock too: --surfaces answers without asking; pjman configure changes it later), ask whether the first session should propose a product map (--map or --no-map answers without asking), install the harness adapter found on the machine, start the dashboard when the answer reaches it, report. Run again, it is the health check',
     usage: [
-      'pjman init [--name <project-name>] [--product <product>] [--surfaces store|dashboard|dock] [--map|--no-map] [--brief claude-md] [--no-adapter] [--no-start] [--port <n>]',
+      'pjman init [--name <project-name>] [--product <product>] [--surfaces store|dashboard|dock] [--map|--no-map] [--no-adapter] [--no-start] [--port <n>]',
     ],
-    flags: ['name', 'product', 'surfaces', 'map', 'no-map', 'brief', 'no-adapter', 'no-start', 'port'],
+    flags: ['name', 'product', 'surfaces', 'map', 'no-map', 'no-adapter', 'no-start', 'port'],
     args: 0,
   },
   {

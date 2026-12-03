@@ -19,7 +19,7 @@ delete process.env.PJMAN_STORE;
 const { readUserConfig, surfacesReach, userConfigPath } = await import('../store/config.js');
 const { init } = await import('../cli/init.js');
 const { configure, surfacesFlag } = await import('../cli/configure.js');
-const { BRIEF, briefFor, installBrief } = await import('../cli/brief.js');
+const { BRIEF, briefFor } = await import('../cli/brief.js');
 const { doctor } = await import('../cli/doctor.js');
 
 const cfgText = () => fs.readFileSync(userConfigPath(), 'utf8');
@@ -113,26 +113,11 @@ test('the dock answered clears the finer switches an earlier config turned off',
   configure({ surfaces: 'store' });
 });
 
-test('a changed answer rewrites a brief an earlier init put in the always-on file', () => {
-  const file = installBrief('claude-md').path;
-  assert.doesNotMatch(fs.readFileSync(file, 'utf8'), /pjman start/);
-  const up = configure({ surfaces: 'dashboard' });
-  assert.deepEqual(up.briefs, [file]);
-  assert.match(fs.readFileSync(file, 'utf8'), /the dashboard: `pjman start`/);
-  assert.deepEqual(configure({ surfaces: 'dashboard' }).briefs, [], 'an unchanged answer leaves it');
-  configure({ surfaces: 'store' });
-  assert.doesNotMatch(fs.readFileSync(file, 'utf8'), /pjman start/);
-});
-
-test('init --surfaces does what configure does: clears the dock switches, rewrites the brief', () => {
-  const file = installBrief('claude-md').path;
+test('init --surfaces does what configure does: clears the dock switches', () => {
   fs.writeFileSync(userConfigPath(), cfgText() + 'dock: false\n');
   const lines = init({ cwd: project, surfaces: 'dock' });
   assert.ok(lines.includes('cleared dock: false: the dock answer turns the whole dock on'));
-  assert.ok(lines.includes(`rewrote the brief in ${file}`));
-  assert.match(fs.readFileSync(file, 'utf8'), /the dashboard: `pjman start`/);
   init({ cwd: project, surfaces: 'store' });
-  assert.doesNotMatch(fs.readFileSync(file, 'utf8'), /pjman start/);
 });
 
 test('a configure run that answers nothing keeps the dock switches of a config an earlier pjman wrote', () => {
@@ -152,11 +137,4 @@ test('a configure run that answers nothing keeps the dock switches of a config a
   const up = configure({ ask: true, read: () => answers.shift() ?? null });
   assert.deepEqual([up.was, up.surfaces, up.cleared], ['store', 'dock', ['follow_window: false']]);
   configure({ surfaces: 'store' });
-});
-
-test('init --surfaces with --brief says the brief once', () => {
-  installBrief('claude-md');
-  const lines = init({ cwd: project, surfaces: 'dashboard', brief: 'claude-md', adapter: false });
-  assert.equal(lines.filter((l) => / the brief in /.test(l)).length, 1);
-  init({ cwd: project, surfaces: 'store' });
 });

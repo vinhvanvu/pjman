@@ -13,7 +13,7 @@ import {
   surfacesReach,
   type Store,
 } from '../store/config.js';
-import { briefFor } from './brief.js';
+import { briefFor, removeInstalledBrief } from './brief.js';
 import { start, stop } from './start.js';
 import { openPage, openUrl } from './open.js';
 import { openWindow } from './follow-window.js';
@@ -418,14 +418,12 @@ type Parsed = ReturnType<typeof parse>;
 function dispatch(v: Parsed['values'], pos: Parsed['positionals'], cmd: string, cwd: string): number {
   switch (cmd) {
     case 'init': {
-      if (v.brief && v.brief !== 'claude-md') throw new CliError('--brief takes claude-md');
       for (const line of init({
         cwd,
         name: v.name,
         adapter: !v['no-adapter'],
         start: !v['no-start'],
         surfaces: surfacesFlag(v.surfaces),
-        brief: v.brief as 'claude-md' | undefined,
         port: v.port ? Number(v.port) : undefined,
         map: v['no-map'] ? false : v.map ? true : undefined,
         product: v.product,
@@ -451,7 +449,6 @@ function dispatch(v: Parsed['values'], pos: Parsed['positionals'], cmd: string, 
           was: r.was,
           changed: r.changed,
           cleared: r.cleared,
-          briefs: r.briefs,
           still_running: r.stillRunning,
           config: r.config,
           dashboard,
@@ -1918,8 +1915,12 @@ function dispatch(v: Parsed['values'], pos: Parsed['positionals'], cmd: string, 
         // the pull (change:brief-on-disk): the session from --session, else the shell's PJMAN_SESSION
         const sid = v.session || process.env.PJMAN_SESSION || undefined;
         if (!sid) {
-          out(
-            `${rules}\n(No session named, so the rules alone: a session pulls its own part with PJMAN_SESSION set in its shell, or with --session <id> where the harness cannot set it.)`,
+          // what the hook reads at every session start: a block an earlier pjman wrote is taken out on the way
+          const removed = removeInstalledBrief();
+          if (removed) process.stderr.write(`pjman: removed the brief block from ${removed}; sessions pull it now\n`);
+          out(rules.trimEnd());
+          process.stderr.write(
+            'pjman: no session named, so the rules alone; a session pulls its own part with PJMAN_SESSION set in its shell, or --session <id> where the harness cannot set it\n',
           );
           return 0;
         }

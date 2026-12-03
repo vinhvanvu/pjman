@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -89,7 +89,13 @@ test('the CLI: the session from PJMAN_SESSION; with none, the rules alone and ho
   const run = (env: Record<string, string>) =>
     execFileSync(process.execPath, [BIN, 'brief'], { cwd: dir, encoding: 'utf8', env: { ...process.env, ...env } });
   assert.match(run({ PJMAN_SESSION: 'session:cli' }), /pjman: this run is session:cli;[\s\S]*Not bound to a change/);
-  assert.match(run({ PJMAN_SESSION: '' }), /No session named, so the rules alone/);
+  const none = spawnSync(process.execPath, [BIN, 'brief'], {
+    cwd: dir,
+    encoding: 'utf8',
+    env: { ...process.env, PJMAN_SESSION: '' },
+  });
+  assert.ok(none.stdout.startsWith('# pjman'));
+  assert.match(none.stderr, /no session named, so the rules alone/);
   assert.match(
     execFileSync(process.execPath, [BIN, 'help', 'product-tree'], { encoding: 'utf8' }),
     /a feature is what/,

@@ -1143,6 +1143,10 @@ function refreshPlugin() {
     return '';
   }
 }
+/** The one fixed line pjman carries on this harness, whose plugin cannot ship an instructions file (change:brief-on-disk,
+ *  decision instructions-file): the session pulls its brief itself. */
+const PULL_LINE =
+  "pjman: before anything else this run, run `pjman brief` (PJMAN_SESSION is set in your shell): it hands you the rules and this session's part; pull more with pjman context, pjman get or pjman find.\n\n";
 async function sessionStart(input, store, sid, env, st, cwd) {
   const isMain = !input.agent_id;
   const source = input.source || 'startup';
@@ -1204,6 +1208,7 @@ async function sessionStart(input, store, sid, env, st, cwd) {
   if (st.bound) taken(st, st.bound);
   if (start.observed && st.bound) st.observed.push(`${st.bound}|${start.observed}@${branch}`);
   let text =
+    PULL_LINE +
     (read.brief ?? '') +
     `\n---\npjman store: ${store.root}; project ${store.project ?? '(none)'}. This run is session:${sid}; records it writes carry that session.\n\n`;
   if (isMain && (source === 'startup' || source === 'clear')) text += refreshPlugin();

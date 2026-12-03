@@ -33,7 +33,7 @@ import {
 } from '../model/graph.js';
 import { claimsOf, shortForms } from '../model/refs.js';
 import { renderView, viewData } from '../ops/pane.js';
-import { BRIEF, installBrief } from '../cli/brief.js';
+import { BRIEF } from '../cli/brief.js';
 import { start, stop } from '../cli/start.js';
 import { readServeAddress } from '../server/server.js';
 import { follow, readEvents, rebuildEvents } from '../store/events.js';
@@ -716,23 +716,19 @@ test('every write appends one event per record to the stream; follow delivers ne
   fs.rmSync(path.join(store.root, 'products/project/changes/evented'), { recursive: true });
 });
 
-test('the brief is short and installs once, between markers, in the harness file', () => {
+test('the brief is short; init takes out a block an earlier pjman wrote in the harness file, keeping the rest', () => {
   assert.ok(BRIEF.trim().split('\n').length <= 40, `the brief is ${BRIEF.trim().split('\n').length} lines`);
   process.env.CLAUDE_CONFIG_DIR = path.join(tmp, 'claude');
   fs.mkdirSync(process.env.CLAUDE_CONFIG_DIR, { recursive: true });
   const file = path.join(process.env.CLAUDE_CONFIG_DIR, 'CLAUDE.md');
-  fs.writeFileSync(file, '# mine\n\nkeep this\n');
-  const first = installBrief('claude-md');
-  assert.equal(first.path, file);
-  assert.ok(first.changed);
-  const second = installBrief('claude-md');
-  assert.ok(!second.changed);
-  const text = fs.readFileSync(file, 'utf8');
-  assert.equal((text.match(/<!-- pjman:brief -->/g) ?? []).length, 1);
-  assert.match(text, /^# mine\n\nkeep this\n/);
-  assert.match(text, /pjman get <anything>/);
-  const lines = init({ cwd: project, brief: 'claude-md' });
-  assert.ok(lines.some((l) => /kept the brief/.test(l)));
+  fs.writeFileSync(
+    file,
+    '# mine\n\nkeep this\n\n<!-- pjman:brief -->\n# pjman\nold rules\n<!-- /pjman:brief -->\n\n## after\n',
+  );
+  const lines = init({ cwd: project });
+  assert.ok(lines.some((l) => /removed the pjman brief from/.test(l)));
+  assert.equal(fs.readFileSync(file, 'utf8'), '# mine\n\nkeep this\n\n## after\n');
+  assert.ok(!init({ cwd: project }).some((l) => /removed the pjman brief/.test(l)), 'once');
   delete process.env.CLAUDE_CONFIG_DIR;
 });
 

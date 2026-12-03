@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { readUserConfig, surfacesReach, type Surfaces } from '../store/config.js';
+import { surfacesReach, type Surfaces } from '../store/config.js';
 
 export const BRIEF = `# pjman
 
@@ -56,49 +56,29 @@ export function briefFor(surfaces: Surfaces | undefined): string {
 const OPEN = '<!-- pjman:brief -->';
 const CLOSE = '<!-- /pjman:brief -->';
 
-export type BriefTarget = 'claude-md';
-
-export function briefTargetPath(target: BriefTarget): string {
-  if (target === 'claude-md')
-    return path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'CLAUDE.md');
-  throw new Error(`unknown brief target ${String(target)}`);
+/** Where an earlier pjman wrote the brief (pjman init --brief claude-md). */
+function claudeMdPath(): string {
+  return path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'CLAUDE.md');
 }
 
-/** Rewrite the brief where an earlier install put it, after the answer it reads changed; a file with no brief is left as
- *  it is. Returns the path when it changed. */
-export function refreshInstalledBriefs(): string[] {
-  const changed: string[] = [];
-  for (const target of ['claude-md'] as const) {
-    let text = '';
-    try {
-      text = fs.readFileSync(briefTargetPath(target), 'utf8');
-    } catch {
-      continue;
-    }
-    if (!text.includes(OPEN) || !text.includes(CLOSE)) continue;
-    const r = installBrief(target);
-    if (r.changed) changed.push(r.path);
-  }
-  return changed;
-}
-
-/** Put the brief in a harness's always-on file, between markers; a later install replaces it. Returns the path and whether it changed. */
-export function installBrief(target: BriefTarget): { path: string; changed: boolean } {
-  const file = briefTargetPath(target);
-  const block = `${OPEN}\n${briefFor(readUserConfig().surfaces).trim()}\n${CLOSE}\n`;
-  let text = '';
+/** Take out the brief block an earlier pjman wrote into Claude Code's always-on file: a session pulls the brief now
+ *  (change:brief-on-disk, decision instructions-file), so pjman writes no user file. The rest of the file is kept.
+ *  Returns the path when it changed. */
+export function removeInstalledBrief(): string | null {
+  const file = claudeMdPath();
+  let text: string;
   try {
     text = fs.readFileSync(file, 'utf8');
   } catch {
-    // new file
+    return null;
   }
   const i = text.indexOf(OPEN);
   const j = text.indexOf(CLOSE);
-  let next: string;
-  if (i >= 0 && j > i) next = text.slice(0, i) + block + text.slice(j + CLOSE.length).replace(/^\n/, '');
-  else next = (text ? text.replace(/\n*$/, '\n\n') : '') + block;
-  if (next === text) return { path: file, changed: false };
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, next);
-  return { path: file, changed: true };
+  if (i < 0 || j < i) return null;
+  const next = (text.slice(0, i).replace(/\n+$/, '\n') + text.slice(j + CLOSE.length).replace(/^\n+/, '\n')).replace(
+    /^\n+$/,
+    '',
+  );
+  fs.writeFileSync(file, next.trim() ? next.replace(/\n*$/, '\n') : '');
+  return file;
 }
