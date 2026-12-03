@@ -218,6 +218,12 @@ function loadState(sid) {
     return { acted: 0, edited: 0, bound: null, observed: [], pane: null, seq: undefined };
   }
 }
+/** Some fields of another session's state (a subagent writing its parent's), read again just before the write so a
+ *  hook of the parent's running meanwhile keeps its own writes. */
+function patchState(sid, patch) {
+  if (!Object.keys(patch).length) return;
+  saveState(sid, Object.assign(loadState(sid), patch));
+}
 function saveState(sid, st) {
   fs.mkdirSync(path.dirname(stateFile(sid)), { recursive: true });
   fs.writeFileSync(stateFile(sid), JSON.stringify(st));
@@ -855,6 +861,7 @@ function pullDue(st) {
 
 /** The refusal that carries the brief: the hook pulls it as the session, so the retry finds it pulled. */
 function pullRefusal(st, mainSid, cwd, env, tool) {
+  const wasPulled = !!st.pulled;
   const pulled = st.pulled
     ? null
     : tryPjman(['brief', '--session', mainSid, ...(st.rulesDue ? ['--rules'] : [])], {
@@ -863,13 +870,19 @@ function pullRefusal(st, mainSid, cwd, env, tool) {
       });
   if (pulled) Object.assign(st, { pulled: true, rulesDue: false, noticed: null });
   const what = tool === 'Stop' ? 'stop' : tool === 'Bash' ? 'store write' : 'edit';
+  const unread = st.bound && st.contextOf !== st.bound;
+  const missing = [wasPulled ? null : 'pulled its brief', unread ? 'read the change it is bound to' : null]
+    .filter(Boolean)
+    .join(' nor ');
   const parts = [
-    `pjman: this ${what} was held once because the session had not pulled its brief. ${tool === 'Stop' ? 'Read what follows, then end the turn.' : 'Retry it once you have read what follows.'}`,
+    `pjman: this ${what} was held once because the session had not ${missing}.${tool === 'Stop' ? '' : ' Retry it once you have read what follows.'}`,
   ];
   if (pulled) parts.push(pulled.trimEnd());
   else if (!st.pulled) parts.push('Run `pjman brief` first.');
-  if (st.bound && st.contextOf !== st.bound)
-    parts.push(`Read the change this session is bound to before writing: pjman context ${st.bound}`);
+  if (unread)
+    parts.push(
+      `Read the change this session is bound to before ${tool === 'Stop' ? 'ending' : 'writing'}: pjman context ${st.bound}`,
+    );
   return parts.join('\n\n');
 }
 
@@ -1388,7 +1401,6 @@ async function main() {
       // not pulled its brief and read its bound change; a subagent goes by its parent's pull
       const command = String(input.tool_input?.command ?? '');
       if (input.tool_name === 'Bash' && !STORE_WRITE.test(command)) return;
-      const ownSid = input.agent_id ? mainSid : sid;
       const own = input.agent_id ? loadState(mainSid) : st;
       if (!pullDue(own) || own.pullHeld) return;
       own.pullHeld = true; // refuse once, then allow
@@ -1405,7 +1417,14 @@ async function main() {
           },
         }),
       );
-      saveState(ownSid, own);
+      if (input.agent_id)
+        patchState(mainSid, {
+          pullHeld: true,
+          pulled: own.pulled,
+          rulesDue: own.rulesDue,
+          noticed: own.noticed ?? null,
+        });
+      else saveState(sid, st);
       return;
     }
     case 'PostToolUse': {
@@ -1420,16 +1439,17 @@ async function main() {
         const command = String(input.tool_input?.command ?? '');
         const response = input.tool_response;
         const printed = typeof response === 'string' ? response : String(response?.stdout ?? '');
-        // a subagent's pull is its parent's: the check reads the parent's state
+        // a subagent's pull is its parent's: the check reads the parent's state, and only what the pull changed is written
         const own = input.agent_id ? loadState(mainSid) : st;
+        const patch = {};
         if (PULL.test(command) && /^pjman: this run is session:/m.test(printed)) {
-          if (/^# pjman$/m.test(printed)) own.rulesDue = false;
-          if (!own.rulesDue) Object.assign(own, { pulled: true, noticed: null });
+          if (/^# pjman$/m.test(printed)) patch.rulesDue = false;
+          if (!(patch.rulesDue ?? own.rulesDue)) Object.assign(patch, { pulled: true, noticed: null });
         }
         for (const m of command.matchAll(READ))
-          if (own.bound && namesChange(m[1], own.bound)) own.contextOf = own.bound;
-        if (input.agent_id) saveState(mainSid, own);
-        else st.shelled = (st.shelled ?? 0) + 1;
+          if (own.bound && namesChange(m[1], own.bound)) patch.contextOf = own.bound;
+        if (input.agent_id) patchState(mainSid, patch);
+        else Object.assign(st, patch, { shelled: (st.shelled ?? 0) + 1 });
       }
       st.tools = (st.tools ?? 0) + 1; // the turn ran a tool: a session bound to nothing is named before it stops (Stop)
       // a decision written this turn answers the questions the reply may end on (Stop); the harness's own question prompt is a
@@ -1538,11 +1558,6 @@ async function main() {
         !st.pullHeld;
       if (pullAtStop) st.pullHeld = true;
       const pullReason = pullAtStop ? pullRefusal(st, sid, cwd, env, 'Stop') : null;
-      if (pullReason && !(st.bound || st.mapDue)) {
-        process.stdout.write(JSON.stringify({ decision: 'block', reason: pullReason }));
-        saveState(sid, st);
-        return;
-      }
       if (EVENT === 'Stop' && !input.agent_id && (st.bound || st.mapDue) && !input.stop_hook_active) {
         const reasons = pullReason ? [pullReason] : [];
         let r = null;
@@ -1579,10 +1594,17 @@ async function main() {
         const rec = tryPjman(['show', `session:${sid}`, '--json'], { cwd, json: true })?.data;
         if (rec && (rec.name || rec.kind)) st.named = rec.kind ?? true;
         else if (rec) {
-          process.stdout.write(JSON.stringify({ decision: 'block', reason: unnamedRefusal(sid) }));
+          const reason = [pullReason, unnamedRefusal(sid)].filter(Boolean).join('\n\n');
+          process.stdout.write(JSON.stringify({ decision: 'block', reason }));
           saveState(sid, st); // tools stays: the retry passes on stop_hook_active and resets it
           return;
         }
+      }
+      // the pull check alone, on a session no other check held
+      if (pullReason && !st.bound) {
+        process.stdout.write(JSON.stringify({ decision: 'block', reason: pullReason }));
+        saveState(sid, st);
+        return;
       }
       st.edited = 0;
       st.asked = 0;

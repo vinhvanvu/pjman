@@ -36,7 +36,7 @@ export const GUIDES: Record<string, string> = {
 a feature is what the product does for a person, nameable in a sentence a user would recognise; a capability is a distinct
 behaviour a change can add, change or remove, the most specific node a change names (capabilities may nest).
 A change names the features it adds, changes or removes: \`--features "adds feature:<slug>"\` (a bare key means changes);
-name the most specific node. A milestone is a change of kind milestone, and a parent must be one; goals are milestones, not features. \`pjman tree\` shows the product by features with derived status, owners and backlog; \`pjman activity
+name the most specific node. A milestone is a change of kind milestone, and a parent must be one; goals are milestones, not features. \`pjman tree\` shows the product by features with derived status (\`--depth gist\` adds the backlog, \`full\` the owners); \`pjman activity
 <key>\` the motion beneath any node. Create a feature only when the person names a capability, never from a ticket label.
 A product with no map is said so at the top of the context, with what the repository holds. The map comes with the first change
 filed, in the same breath: with docs or code, the change is filed with no feature and the map skill proposes the whole tree in a

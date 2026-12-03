@@ -1690,3 +1690,31 @@ test("a turn that ran shell commands without the pull ends once more with the br
   });
   assert.equal(at('PreToolUse', { tool_name: 'Edit', tool_input: {} }), '');
 });
+
+test('the turn notice is said once, and again after a pull or a new run; it arms the gate again', () => {
+  const at = (event: string, input: Record<string, unknown> = {}) => hook(event, { session_id: 'sess-n', ...input });
+  at('SessionStart', { source: 'startup' });
+  pullAs(at, 'sess-n');
+  const notice = 'pjman: bound to change:eight-week-test · run `pjman brief` before writing';
+  assert.equal(context(at('UserPromptSubmit', { prompt: 'work on change:eight-week-test' })), notice);
+  assert.equal(at('UserPromptSubmit', { prompt: 'more' }), '', 'said once');
+  at('SessionStart', { source: 'resume' });
+  assert.equal(context(at('UserPromptSubmit', { prompt: 'more' })), notice, 'a new run says it again');
+  // a pull seen in the shell lets the same notice be said again (the watermark here stands where it was)
+  pullAs(at, 'sess-n', 'change:eight-week-test');
+  assert.equal(context(at('UserPromptSubmit', { prompt: 'more' })), notice, 'said again after a pull');
+  const gate = JSON.parse(at('PreToolUse', { tool_name: 'Edit', tool_input: {} })) as {
+    hookSpecificOutput: { permissionDecision: string };
+  };
+  assert.equal(gate.hookSpecificOutput.permissionDecision, 'deny', 'the notice armed the gate again');
+});
+
+test('an unbound, unnamed session that ran shell commands unpulled is asked for both at the stop', () => {
+  const at = (event: string, input: Record<string, unknown> = {}) => hook(event, { session_id: 'sess-u', ...input });
+  at('SessionStart', { source: 'startup' });
+  at('UserPromptSubmit', { prompt: 'look around' });
+  at('PostToolUse', { tool_name: 'Bash', tool_input: { command: 'ls' }, tool_response: { stdout: '' } });
+  const stop = JSON.parse(at('Stop', { last_assistant_message: 'done' })) as { reason: string };
+  assert.match(stop.reason, /^pjman: this stop was held once because the session had not pulled its brief\./);
+  assert.match(stop.reason, /pjman session name sess-u/);
+});

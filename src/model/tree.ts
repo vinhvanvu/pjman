@@ -397,7 +397,7 @@ export function formatTree(nodes: TreeNode[], depth = 0, rung: 'head' | 'gist' |
         ? ` [${n.status ?? n.derived?.status}${n.status && n.derived && n.status !== n.derived.status ? `; derived ${n.derived.status}` : ''}]`
         : '';
     out.push(
-      `${pad}- ${n.key} (${n.level})${state} — ${n.title ?? ''}${backlog && rung !== 'head' ? `\n${pad}  changes: ${backlog}${n.projects.length ? ` in ${n.projects.join(', ')}` : ''}` : ''}${n.unassigned && rung !== 'head' ? `\n${pad}  ${n.unassigned} open change${n.unassigned === 1 ? '' : 's'} under its projects name no feature` : ''}${n.stakes?.length && rung === 'full' ? `\n${pad}  people: ${n.stakes.map((t) => `${t.type} ${t.who}${t.said ? ' (said)' : ''}`).join(' · ')}` : ''}`,
+      `${pad}- ${n.key} (${n.level})${state} — ${n.title ?? ''}${backlog && rung !== 'head' ? `\n${pad}  changes: ${backlog}${n.projects.length ? ` in ${n.projects.join(', ')}` : ''}` : ''}${n.unassigned ? `\n${pad}  ${n.unassigned} open change${n.unassigned === 1 ? '' : 's'} under its projects name no feature` : ''}${n.stakes?.length && rung === 'full' ? `\n${pad}  people: ${n.stakes.map((t) => `${t.type} ${t.who}${t.said ? ' (said)' : ''}`).join(' · ')}` : ''}`,
     );
     if (n.children.length) out.push(formatTree(n.children, depth + 1, rung).trimEnd());
   }
