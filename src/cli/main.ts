@@ -92,7 +92,7 @@ import {
   sessionProject,
   sessionName,
 } from '../ops/session.js';
-import { brief, followWakes, formatBriefSize, type Wake } from '../ops/hydrate.js';
+import { brief, pull, followWakes, formatBriefSize, type Wake } from '../ops/hydrate.js';
 import { note } from '../ops/note.js';
 import { envelope } from '../ops/write.js';
 import { fmt } from '../ops/fmt.js';
@@ -366,7 +366,7 @@ function main(argv: string[]): number {
         !!v['follow-up'])) ||
     // code writes with link, unlink, mv, learn and seed; its other verbs and seed --check only read
     (cmd === 'code' && (['link', 'unlink', 'mv', 'learn'].includes(pos[1]) || (pos[1] === 'seed' && !v.check))) ||
-    (cmd === 'brief' && !!v.session) ||
+    (cmd === 'brief' && !!(v.session || process.env.PJMAN_SESSION)) ||
     (cmd === 'context' && !!pos[1] && !!process.env.PJMAN_SESSION);
   // the store names its format: a store newer than this pjman is not written, an older one is migrated first; read
   // under the lock, so a stamp landing from another writer is seen
@@ -1913,10 +1913,28 @@ function dispatch(v: Parsed['values'], pos: Parsed['positionals'], cmd: string, 
       return 0;
     }
     case 'brief': {
-      if (!v.session) {
-        out(briefFor(readUserConfig().surfaces));
+      const rules = briefFor(readUserConfig().surfaces);
+      if (!v.hydrate) {
+        // the pull (change:brief-on-disk): the session from --session, else the shell's PJMAN_SESSION
+        const sid = v.session || process.env.PJMAN_SESSION || undefined;
+        if (!sid) {
+          out(
+            `${rules}\n(No session named, so the rules alone: a session pulls its own part with PJMAN_SESSION set in its shell, or with --session <id> where the harness cannot set it.)`,
+          );
+          return 0;
+        }
+        const p = pull(scoped(requireStore(cwd, v.store)), sid, {
+          rules,
+          version: TOOL_VERSION,
+          forceRules: !!v.rules,
+        });
+        v.json
+          ? json({ ...p, text: shortenText(p.text, scopeProduct), part: shortenText(p.part, scopeProduct) })
+          : out(shortenText(p.text, scopeProduct).trimEnd());
         return 0;
       }
+      // what the hook injects each prompt, until it stops pushing (change:brief-on-disk step 8)
+      if (!v.session) throw usageError('usage: pjman brief --hydrate --session <id> [--full] [--json]');
       const store = scoped(requireStore(cwd, v.store));
       const b = brief(store, v.session, { full: !!v.full });
       // the text is what the agent reads, so it names records as the context does inside the product; the rest of the

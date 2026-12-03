@@ -23,11 +23,16 @@ Rules
 7. Nothing harness-specific in a record: no tool, model or session mechanics in names, gists, sections or decisions.
 8. Keys are paths under the product (\`change:<product>/<slug>\`); inside this project the slug alone names a record, as the context prints them; the product segment is for another product's record.
 
-Tickets
-The project may name a tracker (\`pjman where --json\` shows it). Read tickets with the tracker's own tools (Linear's MCP: get_issue, list_issues; GitHub: \`pjman sync github\` with no --from prints the gh command to run) and hand pjman the answer as JSON: \`pjman sync linear --from - <<'EOF' … EOF\` or \`<that gh command> | pjman sync github --from -\`. The ticket becomes a source and, when none binds it, a change with the ticket linked in its Origin and a draft gist; pjman is the source of truth, the ticket one more input to read before writing the change's name, intent and done-when. A ticket named in a prompt (its id, owner/repo#n or its URL; a bare #n never binds) binds its change when the store has one; otherwise you are told to read it and sync, which creates the change. \`pjman refs <text>\` shows what a text refers to.
+Tickets and the product tree, read when the work reaches them: \`pjman help tickets\` (reading a ticket and syncing it in) · \`pjman help product-tree\` (what a feature and a capability are, how a change names them, a product with no map).
+Also: \`pjman find <words>\` (any record by its words, ranked) · \`--depth head|gist|full\` on context, get, show and find · \`pjman help <entity>\` (each entity's create, read, list, update, delete) · \`pjman ls decision --status proposed\` (what waits on a person) · \`pjman show <ref>\` · \`pjman set <ref>… list+=item\` (one item added; -= takes one out) · \`pjman validate\` · the dashboard: \`pjman start\` prints its URL (also in ~/.pjman/serve.json).
+`;
 
-The product tree
-A product is the root; features nest beneath it; projects attach to it. Levels are defined by the question each answers:
+/** The brief's reference sections, read through pjman help when the work reaches them (change:brief-on-disk): the
+ *  rules stay short enough to hand a session whole on any harness. */
+export const GUIDES: Record<string, string> = {
+  tickets: `The project may name a tracker (\`pjman where --json\` shows it). Read tickets with the tracker's own tools (Linear's MCP: get_issue, list_issues; GitHub: \`pjman sync github\` with no --from prints the gh command to run) and hand pjman the answer as JSON: \`pjman sync linear --from - <<'EOF' … EOF\` or \`<that gh command> | pjman sync github --from -\`. The ticket becomes a source and, when none binds it, a change with the ticket linked in its Origin and a draft gist; pjman is the source of truth, the ticket one more input to read before writing the change's name, intent and done-when. A ticket named in a prompt (its id, owner/repo#n or its URL; a bare #n never binds) binds its change when the store has one; otherwise you are told to read it and sync, which creates the change. \`pjman refs <text>\` shows what a text refers to.
+`,
+  'product-tree': `A product is the root; features nest beneath it; projects attach to it. Levels are defined by the question each answers:
 a feature is what the product does for a person, nameable in a sentence a user would recognise; a capability is a distinct
 behaviour a change can add, change or remove, the most specific node a change names (capabilities may nest).
 A change names the features it adds, changes or removes: \`--features "adds feature:<slug>"\` (a bare key means changes);
@@ -37,8 +42,8 @@ A product with no map is said so at the top of the context, with what the reposi
 filed, in the same breath: with docs or code, the change is filed with no feature and the map skill proposes the whole tree in a
 proposed decision naming it, applied only on the go as one batch (\`pjman apply\`; \`pjman undo\` reverts it); a bare repository grows
 its map through intake, a capability under a feature per change. A map that has outgrown its shape ("map outgrown") is regrouped the same way, only when asked.
-Also: \`pjman help <entity>\` (each entity's create, read, list, update, delete) · \`pjman ls decision --status proposed\` (what waits on a person) · \`pjman show <ref>\` · \`pjman set <ref>… list+=item\` (one item added; -= takes one out) · \`pjman validate\` · the dashboard: \`pjman start\` prints its URL (also in ~/.pjman/serve.json).
-`;
+`,
+};
 
 /** The dashboard's clause, said only when the person runs one (change:store-first-surfaces). */
 const DASHBOARD_CLAUSE = ' · the dashboard: `pjman start` prints its URL (also in ~/.pjman/serve.json)';

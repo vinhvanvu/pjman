@@ -233,7 +233,7 @@ A version the product shipped.
 ### Sessions
 
 - `pjman session`: a session's record: start it, log to it, bind it to a change, observe an edge
-- `pjman brief`: what an agent needs in front of it, every session or since its last brief
+- `pjman brief`: what a session pulls first: the rules on a run's first pull, then its own part every pull
 - `pjman host`: the host a session runs in, asked for something: a label, text typed in, its block to the front, its program's status
 - `pjman wakes`: the events that wake a session
 
@@ -417,9 +417,9 @@ pjman session project <id> <project>   (a session that started outside any proje
 pjman session name <id> ["<one to four words>"] [--kind <session kind>] [--json]   (a session with no change: what is not given is inferred from its own record; a kind the store lacks is created)
     a session is a run of an agent, its record append-only: start creates it (unless it exists) with the start line, binds the change its branch names and returns the brief; log, bind, unbind, observe, unobserve, focus and project append to it. unbind backs out a binding made in error (the change, the edges observed on it), logging that it did. unobserve takes back one edge observed in error and leaves the binding and every other edge: it is how a wrong branch line on a change is corrected, since the branch: line reads the branch edges sessions observed on the change (one named for it first, else the newest that names no change). Each session that holds the edge takes its own back, and the command names the ones left. pjman undo reverts it until something else writes to the session; after that observe --at puts the edge back with the time it was first seen, and the command prints both
 
-pjman brief
-pjman brief --session <id> [--full] [--json]
-    print the brief: what an agent needs in front of it every session (the adapter injects it; pjman init --brief claude-md writes it to ~/.claude/CLAUDE.md); with --session, what the store has for that session since its last brief: the bound change's context in full when the binding moved (or --full), else what changed on it, its milestone, its decisions and its dependency edges, without the session's own writes, one line per record, and the other live sessions near it; the brief records how far it reached and ends with its size
+pjman brief [--session <id>] [--rules] [--json]
+pjman brief --hydrate --session <id> [--full] [--json]
+    the pull (change:brief-on-disk): the session comes from PJMAN_SESSION in the shell, or --session <id> where the harness cannot set it. A run's first pull (start, or after the conversation was compacted, resumed or cleared, when the hook resets it) hands the rules and the session part; later pulls the session part only, and the rules again when the tool's version changed since (said in a line) or --rules asks. The session part: the session line, the bound change's head (name, gist, status, next step, what waits; bounded), what changed on it since the last pull (bounded, the rest named), and the commands to pull more. The whole is held under 9,000 characters, so a refusal can carry it on any harness. A pull that says nothing new writes nothing. With no session, the rules alone. Tickets and the product tree are pjman help tickets and pjman help product-tree. --hydrate --session <id> is what the hook injects each prompt until it stops pushing: the bound change's context in full when the binding moved (or --full), else what changed on it, one line per record, recording how far it reached
 
 pjman host [--json]
 pjman host label [<session-id>] [--clear]

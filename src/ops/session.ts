@@ -408,10 +408,17 @@ export function sessionProject(
 export function sessionBriefed(
   store: Store,
   id: string,
-  mark: { change?: string; seq: number; at: string },
+  mark: { change?: string; seq: number; at: string; rules?: string },
 ): { path: string; commit: string | null } {
   const { rec } = load(store, id);
-  const briefed = mark.change ? { change: mark.change, seq: mark.seq, at: mark.at } : { seq: mark.seq, at: mark.at };
+  // the rules version this run pulled stays until a pull hands the rules again (change:brief-on-disk)
+  const rules = mark.rules ?? (rec.data.briefed as { rules?: unknown } | undefined)?.rules;
+  const briefed = {
+    ...(mark.change ? { change: mark.change } : {}),
+    seq: mark.seq,
+    at: mark.at,
+    ...(typeof rules === 'string' ? { rules } : {}),
+  };
   const commit = save(
     store,
     rec,

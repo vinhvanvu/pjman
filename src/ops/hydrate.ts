@@ -23,6 +23,7 @@ import { sessionBriefed } from './session.js';
 import { notesOf } from './note.js';
 import { effectsOf, live } from '../model/tree.js';
 import { notFound } from '../store/util.js';
+import { formatChangeAt } from '../model/depth.js';
 
 const list = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
 
@@ -361,4 +362,93 @@ export function followWakes(store: Store, id: string, after: number, fn: (w: Wak
     const why = wakeOf(loaded, session, e);
     if (why) fn({ seq: e.seq, key: e.key, why });
   });
+}
+
+// --- the pull (change:brief-on-disk) ------------------------------------------------------------------------------
+
+/** The most a pull hands a session, rules and session part together: under what every harness takes in one injection
+ *  or one refusal's reason (Claude Code's 9,500 characters, Codex's ~2,500 tokens), so the brief arrives whole anywhere. */
+export const PULL_MAX = 9000;
+/** The session part's bounds: the bound change's head, and the news, each cut with a line saying what was left out. */
+const HEAD_MAX = 1000;
+const NEWS_MAX = 1400;
+const PULL_LINE_MAX = 240;
+
+const cut = (l: string) => (l.length > PULL_LINE_MAX ? `${l.slice(0, PULL_LINE_MAX - 1)}…` : l);
+
+/** Lines added while they fit the budget; then one line naming how many were left and where they are. */
+function bounded(lines: string[], budget: number, where: string): string[] {
+  const out: string[] = [];
+  let used = 0;
+  for (const [i, l] of lines.entries()) {
+    const line = cut(l);
+    if (used + line.length + 1 > budget) {
+      out.push(`… ${lines.length - i} more: ${where}`);
+      break;
+    }
+    out.push(line);
+    used += line.length + 1;
+  }
+  return out;
+}
+
+export interface Pull {
+  session: string;
+  /** Whether this pull handed the rules: the run's first pull, a rules version changed since, or asked for. */
+  rules: boolean;
+  change?: string;
+  /** The session part: the session line, the bound change's head, the news since the last pull, what to pull next. */
+  part: string;
+  text: string;
+  /** Whether the pull moved the session's watermark (an unchanged pull writes nothing). */
+  wrote: boolean;
+}
+
+/** What a session pulls (decisions brief-on-disk/delivery, tiers, where): the rules on the run's first pull (no rules
+ *  version marked on the session, or another than this tool's), then the session part every pull. The watermark moves
+ *  only when the pull said something new. */
+export function pull(
+  store: Store,
+  id: string,
+  opts: { rules: string; version: string; forceRules?: boolean; now?: number },
+): Pull {
+  const loaded = loadStore(store);
+  const b = computeBrief(store, id, { loaded, now: opts.now });
+  const session = findSession(loaded, id.replace(/^session:/, ''))!;
+  const marked = (session.data.briefed as { rules?: unknown } | undefined)?.rules;
+  const rules = !!opts.forceRules || marked !== opts.version;
+  const change = b.change ? live(loaded, b.change) : boundOf(loaded, session);
+  const out = [`pjman: this run is ${session.key}; records it writes carry that session.`];
+  if (rules && typeof marked === 'string' && marked !== opts.version)
+    out.push(`The rules changed since this run pulled them (${marked} → ${opts.version}); they are above.`);
+  if (change) {
+    const head = formatChangeAt(changeContext(store, change.key, loaded), 'head')
+      .trimEnd()
+      .split('\n');
+    out.push('', `Bound to ${change.key}${b.mode === 'full' ? ' (newly, since the last pull)' : ''}:`);
+    out.push(...bounded(head, HEAD_MAX, `pjman context ${change.key}`));
+  } else out.push('', 'Not bound to a change: `pjman context` lists the open work; name one to bind it.');
+  if (b.mode === 'delta') {
+    const news = [
+      ...b.lines.map((l) => `- ${l}`),
+      ...(b.notes ?? []).map((n) => `- note: ${n}`),
+      ...b.neighbours.map((n) => `- ${n}`),
+    ];
+    out.push('', 'Since the last pull:', ...bounded(news, NEWS_MAX, `pjman context ${b.change ?? ''}`.trimEnd()));
+  }
+  out.push(
+    '',
+    `Pull the rest: pjman context ${change ? change.key : '<change>'} [--depth gist|full] · pjman get <anything> · pjman find <words> · pjman tree`,
+  );
+  const part = out.join('\n') + '\n';
+  const wrote = b.mode !== 'none' || marked !== opts.version;
+  if (wrote) sessionBriefed(store, session.key, { change: change?.key, seq: b.seq, at: b.at, rules: opts.version });
+  return {
+    session: session.key,
+    rules,
+    change: change?.key,
+    part,
+    text: rules ? `${opts.rules.trimEnd()}\n\n---\n${part}` : part,
+    wrote,
+  };
 }

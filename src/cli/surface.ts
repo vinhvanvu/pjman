@@ -3,6 +3,8 @@
 // refuses a flag a command does not declare, `pjman --help` and `pjman help <entity|command>` print from here, and
 // docs/reference.md's command section is generated from the same tables (npm run docs; a test keeps it in step).
 
+import { GUIDES } from './brief.js';
+
 /** The flags every command takes. */
 export const GLOBAL_FLAGS = ['store', 'writer', 'session', 'created', 'json', 'help', 'version'] as const;
 
@@ -13,6 +15,8 @@ export const FLAG_TYPES = {
   json: { type: 'boolean' },
   depth: { type: 'string' },
   limit: { type: 'string' },
+  hydrate: { type: 'boolean' },
+  rules: { type: 'boolean' },
   store: { type: 'string' },
   writer: { type: 'string' },
   session: { type: 'string' },
@@ -693,11 +697,14 @@ export const COMMANDS: Command[] = [
   {
     name: 'brief',
     group: 'session',
-    line: 'what an agent needs in front of it, every session or since its last brief',
+    line: "what a session pulls first: the rules on a run's first pull, then its own part every pull",
     about:
-      "print the brief: what an agent needs in front of it every session (the adapter injects it; pjman init --brief claude-md writes it to ~/.claude/CLAUDE.md); with --session, what the store has for that session since its last brief: the bound change's context in full when the binding moved (or --full), else what changed on it, its milestone, its decisions and its dependency edges, without the session's own writes, one line per record, and the other live sessions near it; the brief records how far it reached and ends with its size",
-    usage: ['pjman brief', 'pjman brief --session <id> [--full] [--json]'],
-    flags: ['full'],
+      "the pull (change:brief-on-disk): the session comes from PJMAN_SESSION in the shell, or --session <id> where the harness cannot set it. A run's first pull (start, or after the conversation was compacted, resumed or cleared, when the hook resets it) hands the rules and the session part; later pulls the session part only, and the rules again when the tool's version changed since (said in a line) or --rules asks. The session part: the session line, the bound change's head (name, gist, status, next step, what waits; bounded), what changed on it since the last pull (bounded, the rest named), and the commands to pull more. The whole is held under 9,000 characters, so a refusal can carry it on any harness. A pull that says nothing new writes nothing. With no session, the rules alone. Tickets and the product tree are pjman help tickets and pjman help product-tree. --hydrate --session <id> is what the hook injects each prompt until it stops pushing: the bound change's context in full when the binding moved (or --full), else what changed on it, one line per record, recording how far it reached",
+    usage: [
+      'pjman brief [--session <id>] [--rules] [--json]',
+      'pjman brief --hydrate --session <id> [--full] [--json]',
+    ],
+    flags: ['full', 'hydrate', 'rules'],
     args: 0,
   },
   {
@@ -1198,6 +1205,7 @@ export function commandHelp(c: Command): string {
 
 /** `pjman help <name>`: an entity's section, a command in full, or both when the name is both. */
 export function helpFor(name: string): string | null {
+  if (Object.hasOwn(GUIDES, name)) return GUIDES[name];
   const e = ENTITIES.find((x) => x.name === name || `${x.name}s` === name);
   const c = commandOf(name);
   if (!e && !c) return null;

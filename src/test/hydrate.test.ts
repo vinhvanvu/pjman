@@ -180,10 +180,10 @@ test("the CLI: a change filed by a session binds it; reading a change's context 
   assert.equal((session('me').data.changes as string[]).at(-1), 'change:web/reset');
   run('context', 'change:sso');
   assert.equal((session('me').data.focus as { change: string }).change, 'change:web/sso');
-  const b = JSON.parse(run('brief', '--session', 'me', '--json')) as { mode: string; text: string };
+  const b = JSON.parse(run('brief', '--hydrate', '--session', 'me', '--json')) as { mode: string; text: string };
   assert.equal(b.mode, 'full');
   assert.match(b.text, /bound to change:reset;/, 'the text names records as the context does inside the product');
-  assert.match(run('brief', '--session', 'me'), /nothing new for this session/);
+  assert.match(run('brief', '--hydrate', '--session', 'me'), /nothing new for this session/);
 });
 
 test('the store stays valid, and a rebuilt stream keeps focus and briefed as sets on the session', () => {

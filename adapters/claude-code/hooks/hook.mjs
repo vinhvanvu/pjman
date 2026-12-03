@@ -1086,7 +1086,7 @@ function createFromTracker(r, { cwd, env }) {
 function briefFor(st, sid, cwd, env, full = false) {
   return briefText(
     st,
-    tryPjman(['brief', '--session', sid, '--json', ...(full ? ['--full'] : [])], { cwd, env, json: true }),
+    tryPjman(['brief', '--hydrate', '--session', sid, '--json', ...(full ? ['--full'] : [])], { cwd, env, json: true }),
   );
 }
 function briefText(st, b) {
@@ -1149,7 +1149,8 @@ async function sessionStart(input, store, sid, env, st, cwd) {
   const docking = isMain ? parkView(sid, cwd, store, source) : Promise.resolve();
   const branch = isMain ? currentBranch(cwd) : null;
   const read = await promiseObject({
-    brief: pjmanAsync(['brief'], { cwd }),
+    // the rules alone: the session's own part reaches it through the session start below
+    brief: pjmanAsync(['brief'], { cwd, env: { PJMAN_SESSION: '' } }),
     context: pjmanAsync(['context'], { cwd }),
     receipt: st.seq === undefined ? pjmanAsync(['events', '--receipt', '--json'], { cwd, json: true }) : null,
     who:
