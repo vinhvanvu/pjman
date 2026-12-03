@@ -76,3 +76,25 @@ test('the commands read at a depth and name the next rung; full is the default a
     JSON.parse(pjman('context', 'change:cart', '--json')),
   );
 });
+
+test('find: records by their words, ranked by the index, filtered before the limit; the records themselves when it is off', () => {
+  change(store, 'checkout', {
+    title: 'Checkout',
+    summary: 'Paying for the carts a person saved',
+    project: 'project:shop',
+  });
+  const head = pjman('find', 'saving', 'carts');
+  assert.match(head, /^- change:checkout/m);
+  assert.match(head, /^- change:cart/m);
+  assert.match(head, /more: pjman show change:\w+ --depth gist/);
+  assert.match(pjman('find', 'browser', '--kind', 'decision'), /^- decision:cart\/storage/m);
+  assert.doesNotMatch(pjman('find', 'cart', '--kind', 'decision', '--limit', '1'), /change:/);
+  assert.equal(JSON.parse(pjman('find', 'cart', '--limit', '1', '--json')).length, 1);
+  assert.match(pjman('find', 'nothingcarriesthis'), /nothing carries nothingcarriesthis/);
+  const off = execFileSync(process.execPath, [BIN, 'find', 'saving', 'carts'], {
+    cwd: dir,
+    encoding: 'utf8',
+    env: { ...process.env, PJMAN_INDEX: '0' },
+  });
+  assert.match(off, /^- change:checkout/m);
+});

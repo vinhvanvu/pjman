@@ -12,6 +12,7 @@ export const FLAG_TYPES = {
   version: { type: 'boolean', short: 'V' },
   json: { type: 'boolean' },
   depth: { type: 'string' },
+  limit: { type: 'string' },
   store: { type: 'string' },
   writer: { type: 'string' },
   session: { type: 'string' },
@@ -457,6 +458,17 @@ export const COMMANDS: Command[] = [
     usage: ['pjman activity <ref> [--days 14] [--since <iso>] [--json]'],
     flags: ['days', 'since'],
     args: 1,
+  },
+  {
+    name: 'find',
+    group: 'reading',
+    line: 'records by their words, best first: what the brief and a read at depth did not reach',
+    about:
+      "every record carrying any of the words (in its name, gist, sections, a decision's thread, a source's title), ranked best first, a line each (key, status, one line); --kind, --feature (that node and beneath it) and --status narrow before --limit (10) cuts; --depth gist or full reads each match at that rung instead; the last line is the command to read the first match deeper. Never writes",
+    usage: [
+      'pjman find <words…> [--kind <type>] [--feature <key>] [--status <status>] [--limit <n>] [--depth head|gist|full] [--json]',
+    ],
+    flags: ['kind', 'feature', 'status', 'limit', 'depth'],
   },
   {
     name: 'history',

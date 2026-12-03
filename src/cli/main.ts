@@ -1,3 +1,4 @@
+import { find, findLine } from '../model/find.js';
 import { deeper, formatChangeAt, formatRecordAt, nextRungLine, parseDepth, type Depth } from '../model/depth.js';
 import '../store/quiet.js';
 import fs from 'node:fs';
@@ -19,7 +20,7 @@ import { openWindow } from './follow-window.js';
 import { withStoreLock, withoutStoreLock } from '../store/lock.js';
 import { buildIndex, query } from '../ops/indexdb.js';
 import { resetIndex } from '../store/store-index.js';
-import { loadStore, resolve, storeScope, unresolvedError } from '../store/records.js';
+import { loadStore, resolve, storeScope, unresolvedError, type Rec } from '../store/records.js';
 import { ambiguous, CliError, notFound, plural, usageError } from '../store/util.js';
 import { argsFor, commandOf, FLAG_TYPES, flagsFor, GLOBAL_FLAGS, helpFor, overview, RETIRED_FLAGS } from './surface.js';
 import { formatProblems, summarise, validate } from '../model/validate.js';
@@ -110,7 +111,7 @@ import { decision, entriesFromFlags, entriesFromJson } from '../ops/decision.js'
 import { formatPlan, step } from '../ops/step.js';
 import { sequenceOf, workOrder } from '../model/order.js';
 import { order } from '../ops/order.js';
-import { formatIntake, intake } from '../model/intake.js';
+import { formatIntake, intake, words } from '../model/intake.js';
 import {
   changeContext,
   formatLs,
@@ -932,6 +933,50 @@ function dispatch(v: Parsed['values'], pos: Parsed['positionals'], cmd: string, 
         since: v.since,
       });
       v.json ? json(a) : out(formatActivity(a, formatEvent));
+      return 0;
+    }
+    case 'find': {
+      const store = scoped(requireStore(cwd, v.store));
+      const text = pos.slice(1).join(' ');
+      if (!text.trim())
+        throw usageError(
+          'usage: pjman find <words…> [--kind <type>] [--feature <key>] [--status <status>] [--limit <n>] [--depth head|gist|full]',
+        );
+      const loaded = loadStore(store);
+      const limit = v.limit === undefined ? 10 : Number(v.limit);
+      if (!Number.isInteger(limit) || limit < 1)
+        throw usageError(`--limit takes a whole number above 0; got '${v.limit}'`);
+      const depth = parseDepth(v.depth, 'head');
+      const found = find(loaded, text, {
+        kind: v.kind,
+        feature: v.feature === undefined ? undefined : resolveArg(loaded, v.feature, { kinds: ['feature'] }),
+        status: v.status,
+        limit,
+      });
+      if (v.json) {
+        json(found.map((r) => ({ ...row(r), printed: printed(r.key) })));
+        return 0;
+      }
+      if (!found.length) {
+        out(`nothing carries ${words(text).length ? text : `${text} (too common a word to find by)`}\n`);
+        return 0;
+      }
+      const at = (r: Rec, d: Depth) =>
+        d === 'head'
+          ? findLine(r, printed) + '\n'
+          : d === 'full'
+            ? r.type === 'change'
+              ? formatChangeAt(changeContext(store, r.key), 'full')
+              : `# ${r.path}\n${show(store, r.key).text}`
+            : r.type === 'change'
+              ? formatChangeAt(changeContext(store, r.key), 'gist')
+              : formatRecordAt(r, 'gist');
+      const first = found[0];
+      const next = deeper(depth);
+      out(
+        found.map((r) => at(r, depth)).join(depth === 'head' ? '' : '\n') +
+          (next ? nextRungLine(`pjman show ${printed(first.key)}`, depth, at(first, next).length) : ''),
+      );
       return 0;
     }
     case 'history': {
