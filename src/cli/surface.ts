@@ -11,6 +11,7 @@ export const FLAG_TYPES = {
   help: { type: 'boolean', short: 'h' },
   version: { type: 'boolean', short: 'V' },
   json: { type: 'boolean' },
+  depth: { type: 'string' },
   store: { type: 'string' },
   writer: { type: 'string' },
   session: { type: 'string' },
@@ -254,9 +255,9 @@ export const COMMANDS: Command[] = [
     group: 'records',
     line: 'one record as it is stored',
     about:
-      'print one record by its key or slug, as it is stored (an aspect with every place it reaches; a place read through its aspect)',
-    usage: ['pjman show <ref> [--json]'],
-    flags: [],
+      'print one record by its key or slug, as it is stored (an aspect with every place it reaches; a place read through its aspect); --depth head|gist reads it at that rung of its ladder instead',
+    usage: ['pjman show <ref> [--depth head|gist|full] [--json]'],
+    flags: ['depth'],
     args: 1,
   },
   {
@@ -420,9 +421,11 @@ export const COMMANDS: Command[] = [
     group: 'reading',
     line: 'what an agent reads first: the board, or one change in full',
     about:
-      "what an agent reads first: this project's open changes (--all: every project; project:<slug>: that project), or one change with its decisions, sources and sessions; a product or a feature with its tree and activity",
-    usage: ['pjman context [<change> | project:<slug> | product:<slug> | feature:<slug>] [--all] [--json]'],
-    flags: ['all', 'project'],
+      "what an agent reads first: this project's open changes (--all: every project; project:<slug>: that project), or one change with its decisions, sources and sessions; a product or a feature with its tree and activity. --depth reads a change (or any record) at a rung of its ladder: head (name, gist, status, next step, what waits), gist (adds each section's first line and each decision's answer) or full (the default); a read short of full ends with the command for the next rung and its length",
+    usage: [
+      'pjman context [<change> | project:<slug> | product:<slug> | feature:<slug>] [--depth head|gist|full] [--all] [--json]',
+    ],
+    flags: ['all', 'project', 'depth'],
     args: 1,
   },
   {
@@ -430,9 +433,9 @@ export const COMMANDS: Command[] = [
     group: 'reading',
     line: 'anything in (key, slug, ticket, URL, file): the record, its edges, the changes in reach',
     about:
-      "the getter: a key (full, short or former), a source key, a URL, a ticket id, <change>/<slug>, a file path or a slug in; the record, every edge into and out of it, and the full context of every change within two hops out. Every command's argument resolves the same way. A bare ticket id (ABC-12) resolves only where exactly one tracker of the project claims its prefix (ext.linear.team, or a change of the project binding a ticket of that prefix); elsewhere write the prefixed key (linear:ABC-12) or the URL",
-    usage: ['pjman get <ref> [--json]'],
-    flags: [],
+      "the getter: a key (full, short or former), a source key, a URL, a ticket id, <change>/<slug>, a file path or a slug in; the record, every edge into and out of it, and the full context of every change within two hops out. Every command's argument resolves the same way. A bare ticket id (ABC-12) resolves only where exactly one tracker of the project claims its prefix (ext.linear.team, or a change of the project binding a ticket of that prefix); elsewhere write the prefixed key (linear:ABC-12) or the URL. --depth head|gist reads each change in reach at that rung instead of in full",
+    usage: ['pjman get <ref> [--depth head|gist|full] [--json]'],
+    flags: ['depth'],
     args: 1,
   },
   {

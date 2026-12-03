@@ -1,3 +1,4 @@
+import { deeper, formatChangeAt, formatRecordAt, nextRungLine, parseDepth, type Depth } from '../model/depth.js';
 import '../store/quiet.js';
 import fs from 'node:fs';
 import { parseArgs } from 'node:util';
@@ -112,7 +113,6 @@ import { order } from '../ops/order.js';
 import { formatIntake, intake } from '../model/intake.js';
 import {
   changeContext,
-  formatChangeContext,
   formatLs,
   siblingsInWorkOrder,
   formatStoreContext,
@@ -992,7 +992,16 @@ function dispatch(v: Parsed['values'], pos: Parsed['positionals'], cmd: string, 
             // a change that is not reviewed keeps the view's line
           }
         }
-        v.json ? json(c) : out(formatChangeContext(c));
+        const depth = parseDepth(v.depth, 'full');
+        const next = deeper(depth);
+        v.json
+          ? json(c)
+          : out(
+              formatChangeAt(c, depth) +
+                (next
+                  ? nextRungLine(`pjman context ${printed(c.change.key)}`, depth, formatChangeAt(c, next).length)
+                  : ''),
+            );
         // the session reading it is looking at it: its focus moves there (never its binding). A read never fails for it
         const session = process.env.PJMAN_SESSION;
         if (session) {
@@ -1026,13 +1035,15 @@ function dispatch(v: Parsed['values'], pos: Parsed['positionals'], cmd: string, 
           ? nodeCode(loaded, n.record.key, projectDirs(store, toplevel(cwd)))
           : undefined;
       const hasCode = !!code && (code.own.length > 0 || code.rolled.length > 0);
+      const depth = parseDepth(v.depth, 'full');
+      const at = (d: Depth) =>
+        formatNeighbourhood(n, (c) => formatChangeAt(c, d)).trimEnd() +
+        (hasCode && d === 'full' ? `\n\n## Code\n\n${formatNodeCode(code).join('\n')}` : '') +
+        '\n';
+      const next = deeper(depth);
       v.json
         ? json(hasCode ? { ...n, code } : n)
-        : out(
-            formatNeighbourhood(n, formatChangeContext).trimEnd() +
-              (hasCode ? `\n\n## Code\n\n${formatNodeCode(code).join('\n')}` : '') +
-              '\n',
-          );
+        : out(at(depth) + (next ? nextRungLine(`pjman get ${pos[1]}`, depth, at(next).length) : ''));
       return 0;
     }
     case 'intake': {
@@ -1109,13 +1120,21 @@ function dispatch(v: Parsed['values'], pos: Parsed['positionals'], cmd: string, 
           project: store.project,
         }),
       );
+      const depth = parseDepth(v.depth, 'full');
+      const at = (d: Depth) =>
+        d === 'full'
+          ? `# ${r.rec.path}\n${r.text}`
+          : r.rec.type === 'change'
+            ? formatChangeAt(changeContext(store, r.rec.key), d)
+            : formatRecordAt(r.rec, d);
+      const next = deeper(depth);
       v.json
         ? json({
             ...row(r.rec),
             body: r.rec.body,
             ...(r.keyDecision ? { keyDecision: r.keyDecision } : {}),
           })
-        : out(`# ${r.rec.path}\n${r.text}`);
+        : out(at(depth) + (next ? nextRungLine(`pjman show ${printed(r.rec.key)}`, depth, at(next).length) : ''));
       return 0;
     }
     case 'set': {
