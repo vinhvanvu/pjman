@@ -1414,8 +1414,7 @@ async function main() {
           },
         }),
       );
-      if (input.agent_id)
-        patchState(mainSid, { pullHeld: true });
+      if (input.agent_id) patchState(mainSid, { pullHeld: true });
       else saveState(sid, st);
       return;
     }

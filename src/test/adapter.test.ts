@@ -448,10 +448,7 @@ test('questions become decisions: a reply that asks the person to choose is sent
     at('Stop', { last_assistant_message: 'Do we keep the hook in the plugin or move the check into the tool?' }),
     'an "or" with no options listed',
   );
-  passes(
-    at('Stop', { last_assistant_message: 'Is it merged? Did the install run?' }),
-    'plain questions together',
-  );
+  passes(at('Stop', { last_assistant_message: 'Is it merged? Did the install run?' }), 'plain questions together');
   at('UserPromptSubmit', { prompt: 'go on' });
   reason = refused(
     at('Stop', { last_assistant_message: 'Which shape?\n- A: one hook\n- B: two hooks\n\nI lean A.' }),
