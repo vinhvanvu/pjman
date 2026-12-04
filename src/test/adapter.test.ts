@@ -254,11 +254,11 @@ test('run to the end: a turn that wrote code may stop only where the change rest
   assert.equal(refused.decision, 'block');
   assert.match(
     refused.reason,
-    /^pjman: change:run-it is not at a resting point\. This turn wrote code for it and its plan still has 2 steps open:\n- 1\. first\n- 2\. second\n/,
+    /^pjman: change:run-it has 2 steps open; carry on, or stop on a proposed decision .*:\n- 1\. first\n- 2\. second\n/,
   );
   assert.match(refused.reason, /pjman decision run-it\/<slug>/);
   assert.match(refused.reason, /pjman set change:run-it blocked-on=/);
-  assert.match(refused.reason, /committed on the worktree for review/);
+  assert.ok(refused.reason.split('\n').length <= 5, 'a refusal fits in a few lines');
   // the retry the harness marks passes, and the turn is logged once
   const retry = at('Stop', { last_assistant_message: 'Wrote the first part; shall I go on?', stop_hook_active: true });
   passes(retry, 'the marked retry');
@@ -366,7 +366,7 @@ test('a change filed on a product with no map holds every stop once per turn unt
   filed('created change:first at products/x/changes/first/change.md\nno product map: product:x has no map yet; …\n');
   const reason = refused(at('Stop', { last_assistant_message: 'Filed.' }), 'filed on a product with no map');
   assert.match(reason, /^pjman: a change was filed on product:x, which has no map/);
-  assert.match(reason, /ask the person two or three short questions/);
+  assert.match(reason, /ask the person about the product/);
   assert.match(reason, /map=skip/);
   passes(at('Stop', { last_assistant_message: 'Who is it for?', stop_hook_active: true }), 'the marked retry');
   // the next turn, still nothing proposed: held once again
@@ -464,6 +464,18 @@ test('questions become decisions: a reply that asks the person to choose is sent
     'a lone question with no options',
   );
   passes(at('Stop', { last_assistant_message: 'Done; committed for review.' }), 'no question');
+  passes(
+    at('Stop', { last_assistant_message: 'Shall I go ahead with these steps?\n- build it\n- test it' }),
+    'a question that asks for a go, over a list',
+  );
+  // an open-questions section ends at its first line that is not a list item
+  at('UserPromptSubmit', { prompt: 'go on' });
+  reason = refused(
+    at('Stop', { last_assistant_message: '**Open questions**\n1. Who reviews it?\n\nThat is all. Anything else?' }),
+    'one open question, then an aside',
+  );
+  assert.match(reason, /- Who reviews it\?/);
+  assert.ok(!/Anything else/.test(reason), 'the aside after the section is not a choice');
   // a decision written this turn answers the questions: the stop passes
   at('UserPromptSubmit', { prompt: 'go on' });
   at('PostToolUse', {
@@ -1512,13 +1524,13 @@ test('the refusals print a decision command that runs; after an unbind the hook 
   at('UserPromptSubmit', { prompt: 'go' });
   wrote();
   let reason = (JSON.parse(at('Stop', { last_assistant_message: 'Wrote.' })) as { reason: string }).reason;
-  assert.match(reason, /^pjman: change:abc-2 is not at a resting point/);
+  assert.match(reason, /^pjman: change:abc-2 has /);
   at('Stop', { last_assistant_message: 'Wrote.', stop_hook_active: true });
   shell('session', 'unbind', 'sess-ub', 'change:abc-2');
   at('UserPromptSubmit', { prompt: 'go' });
   wrote();
   reason = (JSON.parse(at('Stop', { last_assistant_message: 'Which one?\n- a\n- b' })) as { reason: string }).reason;
-  assert.match(reason, /^pjman: change:abc-1 is not at a resting point/);
+  assert.match(reason, /^pjman: change:abc-1 has /);
   // both refusals print the decision command as the tool takes it, and it runs as printed
   const printed = [...reason.matchAll(/pjman decision (\S+)\/<slug>/g)].map((m) => m[1]);
   assert.deepEqual(printed, ['abc-1', 'abc-1']);
@@ -1546,7 +1558,7 @@ test('the refusals print a decision command that runs; after an unbind the hook 
   at('UserPromptSubmit', { prompt: 'go' });
   wrote();
   reason = (JSON.parse(at('Stop', { last_assistant_message: 'Wrote more.' })) as { reason: string }).reason;
-  assert.match(reason, /^pjman: this session is bound to no change and has no name/);
+  assert.match(reason, /^pjman: this session has no change and no name/);
   assert.ok(!/not at a resting point/.test(reason));
 });
 
@@ -1572,8 +1584,8 @@ test('a session bound to no change that ran a tool is sent back once to be named
   const out = at('Stop', { last_assistant_message: 'In the adapter.' });
   assert.match(out, /"decision":"block"/);
   const reason = (JSON.parse(out) as { reason: string }).reason;
-  assert.match(reason, /^pjman: this session is bound to no change and has no name/);
-  assert.match(reason, /pjman session name sess-q "…" --kind review\|backlog\|chat\|other/);
+  assert.match(reason, /^pjman: this session has no change and no name/);
+  assert.match(reason, /pjman session name sess-q "<one to four words>" --kind review\|backlog\|chat\|other/);
   assert.match(reason, /one to four words/);
   passes(at('Stop', { last_assistant_message: 'In the adapter.', stop_hook_active: true }), 'the marked retry');
   // named through the shell, as the refusal says: the record says so, and the stop passes from then on
@@ -1639,7 +1651,7 @@ test('a turn arms the repository sync for a commit, merge or pull, not for one t
     assert.equal(armed(no), false, no);
 });
 
-test('an edit or a store write before the pull is held once with the brief; a pull seen in the shell lets them through; compaction re-arms with the rules', () => {
+test('an edit or a store write before the pull is held once with the pull named in a line; a pull seen in the shell lets them through; compaction re-arms with the rules', () => {
   const at = (event: string, input: Record<string, unknown>) => hook(event, { session_id: 'sess-g', ...input });
   const held = (out: string) =>
     (JSON.parse(out) as { hookSpecificOutput: { permissionDecision: string; permissionDecisionReason: string } })
@@ -1648,17 +1660,18 @@ test('an edit or a store write before the pull is held once with the brief; a pu
   assert.equal(at('PreToolUse', { tool_name: 'Bash', tool_input: { command: 'ls' } }), '', 'a read passes');
   const first = held(at('PreToolUse', { tool_name: 'Edit', tool_input: { file_path: 'a.ts' } }));
   assert.equal(first.permissionDecision, 'deny');
-  assert.match(first.permissionDecisionReason, /^pjman: this edit was held once/);
-  assert.match(first.permissionDecisionReason, /^# pjman$/m, 'the first pull carries the rules');
-  assert.match(first.permissionDecisionReason, /^pjman: this run is session:sess-g/m);
+  assert.equal(first.permissionDecisionReason, 'pjman: this edit was held once: run `pjman brief` first, then retry.');
   assert.equal(at('PreToolUse', { tool_name: 'Edit', tool_input: { file_path: 'a.ts' } }), '', 'the retry passes');
   // compaction: due again, with the rules; a subagent goes by its parent's pull
   at('SessionStart', { source: 'compact' });
   const sub = held(
     at('PreToolUse', { agent_id: 'sub-g', tool_name: 'Bash', tool_input: { command: 'pjman set x a=b' } }),
   );
-  assert.match(sub.permissionDecisionReason, /^pjman: this store write was held once/);
-  assert.match(sub.permissionDecisionReason, /^# pjman$/m, 'the rules again after compaction');
+  assert.equal(
+    sub.permissionDecisionReason,
+    'pjman: this store write was held once: run `pjman brief --rules` first, then retry.',
+    'the rules again after compaction, named, not carried',
+  );
   assert.equal(at('PreToolUse', { tool_name: 'Write', tool_input: {} }), '', 'held once for the run, then allowed');
   // a pull the session ran itself, seen in what the shell printed
   at('SessionStart', { source: 'resume' });
@@ -1679,6 +1692,12 @@ test("a turn that ran shell commands without the pull is not held at the stop; a
   at('PostToolUse', { tool_name: 'Bash', tool_input: { command: 'ls' }, tool_response: { stdout: '' } });
   // held only for its name (the unnamed check), never for the pull
   assert.doesNotMatch(at('Stop', { last_assistant_message: 'done' }), /pulled its brief|# pjman/);
+  // a bound session that only read through the shell, unpulled, passes the stop
+  const b = (event: string, input: Record<string, unknown> = {}) => hook(event, { session_id: 'sess-sb', ...input });
+  b('SessionStart', { source: 'startup' });
+  b('UserPromptSubmit', { prompt: 'look at change:eight-week-test' });
+  b('PostToolUse', { tool_name: 'Bash', tool_input: { command: 'git status' }, tool_response: { stdout: '' } });
+  assert.equal(b('Stop', { last_assistant_message: 'Clean.' }), '');
   // the subagent pulls: the parent's next edit passes
   at('PostToolUse', {
     agent_id: 'sub-s',
@@ -1713,7 +1732,7 @@ test('an unbound, unnamed session that ran shell commands unpulled is asked only
   at('UserPromptSubmit', { prompt: 'look around' });
   at('PostToolUse', { tool_name: 'Bash', tool_input: { command: 'ls' }, tool_response: { stdout: '' } });
   const stop = JSON.parse(at('Stop', { last_assistant_message: 'done' })) as { reason: string };
-  assert.match(stop.reason, /^pjman: this session is bound to no change and has no name/);
+  assert.match(stop.reason, /^pjman: this session has no change and no name/);
   assert.ok(!/# pjman|pulled its brief/.test(stop.reason), stop.reason);
   assert.ok(stop.reason.split('\n').length <= 3, 'a refusal fits in a few lines');
 });

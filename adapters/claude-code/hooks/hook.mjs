@@ -859,31 +859,16 @@ function pullDue(st) {
   return !st.pulled || (st.bound && st.contextOf !== st.bound);
 }
 
-/** The refusal that carries the brief: the hook pulls it as the session, so the retry finds it pulled. */
-function pullRefusal(st, mainSid, cwd, env, tool) {
-  const wasPulled = !!st.pulled;
-  const pulled = st.pulled
-    ? null
-    : tryPjman(['brief', '--session', mainSid, ...(st.rulesDue ? ['--rules'] : [])], {
-        cwd,
-        env: { ...env, PJMAN_SESSION: `session:${mainSid}` },
-      });
-  if (pulled) Object.assign(st, { pulled: true, rulesDue: false, noticed: null });
+/** The gate's refusal, in one line: what the session has not done and the command that does it (change:stop-hook-noise:
+ *  the brief is not carried, since the person sees the refusal as an error); the pull is seen once the session runs it. */
+function pullRefusal(st, tool) {
   const what = tool === 'Bash' ? 'store write' : 'edit';
   const unread = st.bound && st.contextOf !== st.bound;
-  const missing = [wasPulled ? null : 'pulled its brief', unread ? 'read the change it is bound to' : null]
-    .filter(Boolean)
-    .join(' nor ');
-  const parts = [
-    `pjman: this ${what} was held once because the session had not ${missing}. Retry it once you have read what follows.`,
-  ];
-  if (pulled) parts.push(pulled.trimEnd());
-  else if (!st.pulled) parts.push('Run `pjman brief` first.');
-  if (unread)
-    parts.push(
-      `Read the change this session is bound to before writing: pjman context ${st.bound}`,
-    );
-  return parts.join('\n\n');
+  const runs = [
+    st.pulled ? null : `pjman brief${st.rulesDue ? ' --rules' : ''}`,
+    unread ? `pjman context ${st.bound}` : null,
+  ].filter(Boolean);
+  return `pjman: this ${what} was held once: run ${runs.map((r) => `\`${r}\``).join(' and ')} first, then retry.`;
 }
 
 function emitContext(event, text) {
@@ -933,15 +918,17 @@ function restRefusal(r) {
     return [
       `pjman: ${key} is not at a resting point. Its plan has run to its end and its project reviews every change: ${r.review.words}.`,
       r.review.next,
-      `Stop only where the record lets you: the review ended (pjman rest ${key} says so), or a choice opened as a decision, proposed. If the person asked you to stop here, end the turn again.`,
+      `If the person asked you to stop here, end the turn again.`,
     ].join('\n');
-  const steps = r.open
+  const shown = r.open.slice(0, 3);
+  const steps = shown
     .map((s) => `- ${s.n}. ${s.step.text}${s.step.state === 'active' ? ' (in progress)' : ''}`)
+    .concat(r.open.length > shown.length ? [`- and ${r.open.length - shown.length} more`] : [])
     .join('\n');
   return [
-    `pjman: ${key} is not at a resting point. This turn wrote code for it and its plan still has ${r.open.length === 1 ? 'a step' : `${r.open.length} steps`} open:`,
+    `pjman: ${key} has ${r.open.length === 1 ? 'a step' : `${r.open.length} steps`} open; carry on, or stop on a proposed decision (pjman decision ${decisionHead(key)}/<slug> …) or a recorded blocker (pjman set ${key} blocked-on="…"):`,
     steps,
-    `Carry on until the plan runs to its end; mark each step as it lands (pjman step ${key} done <n>). Stop only where the record lets you: a choice that forecloses options opened as a decision, proposed (pjman decision ${decisionHead(key)}/<slug> …); an outside blocker recorded (pjman set ${key} blocked-on="…"); or every step done and the work committed on the worktree for review. If the person asked you to stop here, leave the plan where it stands (pjman step ${key} note <n> "…") and end the turn again.`,
+    `If the person asked you to stop here, note the step (pjman step ${key} note <n> "…") and end the turn again.`,
   ].join('\n');
 }
 
@@ -972,11 +959,13 @@ function choiceQuestions(text) {
       underHeading = true;
       continue;
     }
+    if (underHeading && !isItem(raw)) underHeading = false;
     const plain = line
       .replace(/^[>*\-+•\d.)\s]+/, '')
       .replace(/\*\*/g, '')
       .trim();
     if (!/\?\s*$/.test(plain)) continue;
+    if (/^(?:shall|should|can|may|could) (?:I|we)\b|^(?:ok|okay|ready) to\b/i.test(plain)) continue; // asks for a go, not a choice
     let options = 0;
     for (let j = i + 1; j < lines.length && j <= i + 6; j++) {
       const l = lines[j];
@@ -1006,7 +995,7 @@ function questionsRefusal(key, questions, asked) {
       `pjman: this turn put a question to the person through the prompt and no decision was opened or added to record it.`,
     );
   parts.push(
-    `A question laid out with options is a decision: record each as proposed, with its options and one recommended (pjman decision ${decisionHead(key)}/<slug> --name "…" --gist "…" --question "…" --option <id>="…" --option <id>="…" --recommend <id>="why"), and where the person already chose, add their words (--accept <id>="…" --by person:<handle>). Then end the turn again, saying which decisions are open. A question that is not a choice (a fact only the person knows) is asked as it is; end the turn again.`,
+    `Record each as a proposed decision (pjman decision ${decisionHead(key)}/<slug> …; where the person chose, --accept <id>="…" --by person:<handle>), then end the turn again; a question that is not a choice is asked as it is.`,
   );
   return parts.join('\n');
 }
@@ -1016,16 +1005,15 @@ function questionsRefusal(key, questions, asked) {
 function mapRefusal(product) {
   const which = typeof product === 'string' ? product : 'this product';
   return [
-    `pjman: a change was filed on ${which}, which has no map, and no map decision was opened and map=skip was not set.`,
-    `The first change brings the map (the map skill): ask the person two or three short questions about the product (who it is for, what it does for them, what is next) and end the turn; once they answer, draft the map from their words, the docs and code as backup, and open it as one proposed decision. "Skip" is an answer: pjman set project:<slug> map=skip. If this reply already asks them, end the turn again.`,
+    `pjman: a change was filed on ${which}, which has no map: ask the person about the product (the map skill), or skip (pjman set project:<slug> map=skip).`,
+    `If this reply already asks them, end the turn again.`,
   ].join('\n');
 }
 
 /** Why the stop is refused when the session works on no change and has no name: the command that names it. */
 function unnamedRefusal(sid) {
   return [
-    `pjman: this session is bound to no change and has no name, so the record cannot say what it was for.`,
-    `Name it for the work it did, one to four words, with its kind: pjman session name ${sid} "…" --kind review|backlog|chat|other. If the work belongs to a change, bind it instead (pjman session bind ${sid} <change>). Then end the turn again.`,
+    `pjman: this session has no change and no name: pjman session name ${sid} "<one to four words>" --kind review|backlog|chat|other (or pjman session bind ${sid} <change>), then end the turn again.`,
   ].join('\n');
 }
 
@@ -1400,10 +1388,8 @@ async function main() {
       const own = input.agent_id ? loadState(mainSid) : st;
       if (!pullDue(own) || own.pullHeld) return;
       own.pullHeld = true; // refuse once, then allow
-      const reason = pullRefusal(own, mainSid, cwd, env, input.tool_name);
-      note(
-        `held ${input.tool_name} once: the session had not pulled its brief${own.pulled ? ' (pulled in the refusal)' : ''}`,
-      );
+      const reason = pullRefusal(own, input.tool_name);
+      note(`held ${input.tool_name} once: the session had not pulled its brief`);
       process.stdout.write(
         JSON.stringify({
           hookSpecificOutput: {
@@ -1414,12 +1400,7 @@ async function main() {
         }),
       );
       if (input.agent_id)
-        patchState(mainSid, {
-          pullHeld: true,
-          pulled: own.pulled,
-          rulesDue: own.rulesDue,
-          noticed: own.noticed ?? null,
-        });
+        patchState(mainSid, { pullHeld: true });
       else saveState(sid, st);
       return;
     }
