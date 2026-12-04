@@ -859,31 +859,16 @@ function pullDue(st) {
   return !st.pulled || (st.bound && st.contextOf !== st.bound);
 }
 
-/** The refusal that carries the brief: the hook pulls it as the session, so the retry finds it pulled. */
-function pullRefusal(st, mainSid, cwd, env, tool) {
-  const wasPulled = !!st.pulled;
-  const pulled = st.pulled
-    ? null
-    : tryPjman(['brief', '--session', mainSid, ...(st.rulesDue ? ['--rules'] : [])], {
-        cwd,
-        env: { ...env, PJMAN_SESSION: `session:${mainSid}` },
-      });
-  if (pulled) Object.assign(st, { pulled: true, rulesDue: false, noticed: null });
-  const what = tool === 'Stop' ? 'stop' : tool === 'Bash' ? 'store write' : 'edit';
+/** The gate's refusal, in one line: what the session has not done and the command that does it (change:stop-hook-noise:
+ *  the brief is not carried, since the person sees the refusal as an error); the pull is seen once the session runs it. */
+function pullRefusal(st, tool) {
+  const what = tool === 'Bash' ? 'store write' : 'edit';
   const unread = st.bound && st.contextOf !== st.bound;
-  const missing = [wasPulled ? null : 'pulled its brief', unread ? 'read the change it is bound to' : null]
-    .filter(Boolean)
-    .join(' nor ');
-  const parts = [
-    `pjman: this ${what} was held once because the session had not ${missing}.${tool === 'Stop' ? '' : ' Retry it once you have read what follows.'}`,
-  ];
-  if (pulled) parts.push(pulled.trimEnd());
-  else if (!st.pulled) parts.push('Run `pjman brief` first.');
-  if (unread)
-    parts.push(
-      `Read the change this session is bound to before ${tool === 'Stop' ? 'ending' : 'writing'}: pjman context ${st.bound}`,
-    );
-  return parts.join('\n\n');
+  const runs = [
+    st.pulled ? null : `pjman brief${st.rulesDue ? ' --rules' : ''}`,
+    unread ? `pjman context ${st.bound}` : null,
+  ].filter(Boolean);
+  return `pjman: this ${what} was held once: run ${runs.map((r) => `\`${r}\``).join(' and ')} first, then retry.`;
 }
 
 function emitContext(event, text) {
@@ -933,26 +918,29 @@ function restRefusal(r) {
     return [
       `pjman: ${key} is not at a resting point. Its plan has run to its end and its project reviews every change: ${r.review.words}.`,
       r.review.next,
-      `Stop only where the record lets you: the review ended (pjman rest ${key} says so), or a choice opened as a decision, proposed. If the person asked you to stop here, end the turn again.`,
+      `If the person asked you to stop here, end the turn again.`,
     ].join('\n');
-  const steps = r.open
+  const shown = r.open.slice(0, 3);
+  const steps = shown
     .map((s) => `- ${s.n}. ${s.step.text}${s.step.state === 'active' ? ' (in progress)' : ''}`)
+    .concat(r.open.length > shown.length ? [`- and ${r.open.length - shown.length} more`] : [])
     .join('\n');
   return [
-    `pjman: ${key} is not at a resting point. This turn wrote code for it and its plan still has ${r.open.length === 1 ? 'a step' : `${r.open.length} steps`} open:`,
+    `pjman: ${key} has ${r.open.length === 1 ? 'a step' : `${r.open.length} steps`} open; carry on, or stop on a proposed decision (pjman decision ${decisionHead(key)}/<slug> …) or a recorded blocker (pjman set ${key} blocked-on="…"):`,
     steps,
-    `Carry on until the plan runs to its end; mark each step as it lands (pjman step ${key} done <n>). Stop only where the record lets you: a choice that forecloses options opened as a decision, proposed (pjman decision ${decisionHead(key)}/<slug> …); an outside blocker recorded (pjman set ${key} blocked-on="…"); or every step done and the work committed on the worktree for review. If the person asked you to stop here, leave the plan where it stands (pjman step ${key} note <n> "…") and end the turn again.`,
+    `If the person asked you to stop here, note the step (pjman step ${key} note <n> "…") and end the turn again.`,
   ].join('\n');
 }
 
-/** The questions a reply lays out for the person to choose on, outside code and quotes: a question with alternatives in it
- *  ("x or y?"), one followed by a list of options, one under an "open questions" line, or two or more questions put together.
- *  A lone question with no options (a fact only the person knows, "shall I go on?") is not a choice and is left alone. */
+/** The questions a reply lays out for the person to choose on, outside code and quotes: one followed by a list of options, or
+ *  one under an "open questions" line (decision stop-hook-noise/scope). A question with "or" in it and no list ("keep it or drop
+ *  it?") is an aside, and so is a question with no options ("shall I go on?"): both are left alone. */
 function choiceQuestions(text) {
   const lines = String(text ?? '').split('\n');
   const out = [];
   let inCode = false;
   let underHeading = false;
+  let afterBlank = false;
   const isItem = (l) => /^\s*(?:[-*+•]|\d+[.)]|[a-z][.)])\s+\S/i.test(l);
   for (let i = 0; i < lines.length; i++) {
     const raw = lines[i];
@@ -962,7 +950,12 @@ function choiceQuestions(text) {
     }
     if (inCode) continue;
     const line = raw.trim();
-    if (!line) continue;
+    if (!line) {
+      afterBlank = true;
+      continue;
+    }
+    const blankBefore = afterBlank;
+    afterBlank = false;
     if (line.startsWith('>')) continue; // the person's words, quoted
     if (line.startsWith('#')) {
       underHeading = /open questions?/i.test(line);
@@ -972,11 +965,16 @@ function choiceQuestions(text) {
       underHeading = true;
       continue;
     }
+    // an open-questions section ends at a blank line followed by an unindented line that is not a list item
+    if (underHeading && blankBefore && !isItem(raw) && !/^\s/.test(raw)) underHeading = false;
     const plain = line
       .replace(/^[>*\-+•\d.)\s]+/, '')
       .replace(/\*\*/g, '')
       .trim();
     if (!/\?\s*$/.test(plain)) continue;
+    // asks for a go, not a choice: outside an open-questions section, with no alternatives in it
+    const goAsk = /^(?:shall|should|can|may|could) (?:I|we)\b|^(?:ok|okay|ready) to\b/i.test(plain);
+    if (goAsk && !underHeading && !/\b(?:or|which)\b/i.test(plain)) continue;
     let options = 0;
     for (let j = i + 1; j < lines.length && j <= i + 6; j++) {
       const l = lines[j];
@@ -988,12 +986,9 @@ function choiceQuestions(text) {
       if (isItem(l)) options += 1;
       else break;
     }
-    const alternatives = /\b(?:or|either|versus|vs\.?)\b/i.test(plain);
-    out.push({ text: plain, choice: alternatives || options >= 2 || underHeading });
+    if (options >= 2 || underHeading) out.push(plain);
   }
-  const questions = out.filter((q) => q.choice).map((q) => q.text);
-  if (questions.length) return questions;
-  return out.length >= 2 ? out.map((q) => q.text) : [];
+  return out;
 }
 
 /** Why the stop is refused when the reply asked the person to choose and nothing was recorded: the questions, and the way to record them. */
@@ -1002,14 +997,20 @@ function questionsRefusal(key, questions, asked) {
   const parts = [];
   if (questions.length) {
     parts.push(`pjman: this reply asks the person to choose and no decision was opened or added to this turn:`);
-    parts.push(questions.map((q) => `- ${short(q)}`).join('\n'));
+    parts.push(
+      questions
+        .slice(0, 3)
+        .map((q) => `- ${short(q)}`)
+        .concat(questions.length > 3 ? [`- and ${questions.length - 3} more`] : [])
+        .join('\n'),
+    );
   }
   if (asked)
     parts.push(
       `pjman: this turn put a question to the person through the prompt and no decision was opened or added to record it.`,
     );
   parts.push(
-    `A question laid out with options is a decision: record each as proposed, with its options and one recommended (pjman decision ${decisionHead(key)}/<slug> --name "…" --gist "…" --question "…" --option <id>="…" --option <id>="…" --recommend <id>="why"), and where the person already chose, add their words (--accept <id>="…" --by person:<handle>). Then end the turn again, saying which decisions are open. A question that is not a choice (a fact only the person knows) is asked as it is; end the turn again.`,
+    `Record each as a proposed decision (pjman decision ${decisionHead(key)}/<slug> …; where the person chose, --accept <id>="…" --by person:<handle>), then end the turn again; a question that is not a choice is asked as it is.`,
   );
   return parts.join('\n');
 }
@@ -1019,16 +1020,15 @@ function questionsRefusal(key, questions, asked) {
 function mapRefusal(product) {
   const which = typeof product === 'string' ? product : 'this product';
   return [
-    `pjman: a change was filed on ${which}, which has no map, and no map decision was opened and map=skip was not set.`,
-    `The first change brings the map (the map skill): ask the person two or three short questions about the product (who it is for, what it does for them, what is next) and end the turn; once they answer, draft the map from their words, the docs and code as backup, and open it as one proposed decision. "Skip" is an answer: pjman set project:<slug> map=skip. If this reply already asks them, end the turn again.`,
+    `pjman: a change was filed on ${which}, which has no map: ask the person about the product (the map skill), or skip (pjman set project:<slug> map=skip).`,
+    `If this reply already asks them, end the turn again.`,
   ].join('\n');
 }
 
 /** Why the stop is refused when the session works on no change and has no name: the command that names it. */
 function unnamedRefusal(sid) {
   return [
-    `pjman: this session is bound to no change and has no name, so the record cannot say what it was for.`,
-    `Name it for the work it did, one to four words, with its kind: pjman session name ${sid} "…" --kind review|backlog|chat|other. If the work belongs to a change, bind it instead (pjman session bind ${sid} <change>). Then end the turn again.`,
+    `pjman: this session has no change and no name: pjman session name ${sid} "<one to four words>" --kind review|backlog|chat|other (or pjman session bind ${sid} <change>), then end the turn again.`,
   ].join('\n');
 }
 
@@ -1355,7 +1355,6 @@ async function main() {
       st.decided = 0;
       st.asked = 0;
       st.tools = 0;
-      st.shelled = 0;
       const found = promptChange(prompt, { cwd, env });
       const parts = [];
       if (found?.hint) parts.push(found.hint);
@@ -1404,10 +1403,8 @@ async function main() {
       const own = input.agent_id ? loadState(mainSid) : st;
       if (!pullDue(own) || own.pullHeld) return;
       own.pullHeld = true; // refuse once, then allow
-      const reason = pullRefusal(own, mainSid, cwd, env, input.tool_name);
-      note(
-        `held ${input.tool_name} once: the session had not pulled its brief${own.pulled ? ' (pulled in the refusal)' : ''}`,
-      );
+      const reason = pullRefusal(own, input.tool_name);
+      note(`held ${input.tool_name} once: the session had not pulled its brief`);
       process.stdout.write(
         JSON.stringify({
           hookSpecificOutput: {
@@ -1417,13 +1414,7 @@ async function main() {
           },
         }),
       );
-      if (input.agent_id)
-        patchState(mainSid, {
-          pullHeld: true,
-          pulled: own.pulled,
-          rulesDue: own.rulesDue,
-          noticed: own.noticed ?? null,
-        });
+      if (input.agent_id) patchState(mainSid, { pullHeld: true });
       else saveState(sid, st);
       return;
     }
@@ -1449,7 +1440,7 @@ async function main() {
         for (const m of command.matchAll(READ))
           if (own.bound && namesChange(m[1], own.bound)) patch.contextOf = own.bound;
         if (input.agent_id) patchState(mainSid, patch);
-        else Object.assign(st, patch, { shelled: (st.shelled ?? 0) + 1 });
+        else Object.assign(st, patch);
       }
       st.tools = (st.tools ?? 0) + 1; // the turn ran a tool: a session bound to nothing is named before it stops (Stop)
       // a decision written this turn answers the questions the reply may end on (Stop); the harness's own question prompt is a
@@ -1547,19 +1538,10 @@ async function main() {
       // or wrote nothing for the change, passes untouched; so does a subagent.
       // Questions become decisions (change:questions-become-decisions): a reply that asks the person to choose, or a turn that put a
       // question through the harness's prompt, while no decision was opened or added this turn, is sent back once to record them.
-      // the pull check at the stop (decision brief-on-disk/delivery): a turn that ran shell commands, which can write
-      // past the edit gate, ends once more with the brief when the session never pulled it; a turn that ran none passes
-      const pullAtStop =
-        EVENT === 'Stop' &&
-        !input.agent_id &&
-        !input.stop_hook_active &&
-        (st.shelled ?? 0) > 0 &&
-        pullDue(st) &&
-        !st.pullHeld;
-      if (pullAtStop) st.pullHeld = true;
-      const pullReason = pullAtStop ? pullRefusal(st, sid, cwd, env, 'Stop') : null;
+      // no pull check at the stop (decision stop-hook-noise/scope): the edit and store-write gate already holds an unpulled
+      // write, and a stop held for a read-only shell command showed the person the whole brief as an error
       if (EVENT === 'Stop' && !input.agent_id && (st.bound || st.mapDue) && !input.stop_hook_active) {
-        const reasons = pullReason ? [pullReason] : [];
+        const reasons = [];
         let r = null;
         if (st.mapDue) reasons.push(mapRefusal(st.mapDue));
         if (st.bound && (st.edited ?? 0) > 0) {
@@ -1594,23 +1576,15 @@ async function main() {
         const rec = tryPjman(['show', `session:${sid}`, '--json'], { cwd, json: true })?.data;
         if (rec && (rec.name || rec.kind)) st.named = rec.kind ?? true;
         else if (rec) {
-          const reason = [pullReason, unnamedRefusal(sid)].filter(Boolean).join('\n\n');
-          process.stdout.write(JSON.stringify({ decision: 'block', reason }));
+          process.stdout.write(JSON.stringify({ decision: 'block', reason: unnamedRefusal(sid) }));
           saveState(sid, st); // tools stays: the retry passes on stop_hook_active and resets it
           return;
         }
-      }
-      // the pull check alone, on a session no other check held
-      if (pullReason && !st.bound) {
-        process.stdout.write(JSON.stringify({ decision: 'block', reason: pullReason }));
-        saveState(sid, st);
-        return;
       }
       st.edited = 0;
       st.asked = 0;
       st.decided = 0;
       st.tools = 0;
-      st.shelled = 0;
       if (st.acted > 0) {
         const line = firstLine(input.last_assistant_message);
         if (line) tryPjman(['session', 'log', sid, line], { cwd, env });
