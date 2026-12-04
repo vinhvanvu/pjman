@@ -45,7 +45,7 @@ const context = (out: string) =>
 
 let store: Store;
 
-/** The session pulls its brief, as the shell prints it: the stop check and the gate see it pulled. */
+/** The session pulls its brief, as the shell prints it: the gate sees it pulled. */
 const pullAs = (at: (event: string, input: Record<string, unknown>) => string, sid: string, change?: string) =>
   at('PostToolUse', {
     tool_name: 'Bash',
@@ -442,13 +442,16 @@ test('questions become decisions: a reply that asks the person to choose is sent
   assert.ok(!/not at a resting point/.test(reason), 'a turn that wrote no code is not judged on the plan');
   // the marked retry passes
   passes(at('Stop', { last_assistant_message: proposal, stop_hook_active: true }), 'the marked retry');
-  // one question with alternatives in it, or one followed by options, is a choice; a lone question with none is not
+  // one question followed by options is a choice; an "or" aside, a lone question and a few plain questions are not
   at('UserPromptSubmit', { prompt: 'go on' });
-  reason = refused(
+  passes(
     at('Stop', { last_assistant_message: 'Do we keep the hook in the plugin or move the check into the tool?' }),
-    'alternatives in the question',
+    'an "or" with no options listed',
   );
-  assert.match(reason, /- Do we keep the hook in the plugin or move the check into the tool\?/);
+  passes(
+    at('Stop', { last_assistant_message: 'Is it merged? Did the install run?' }),
+    'plain questions together',
+  );
   at('UserPromptSubmit', { prompt: 'go on' });
   reason = refused(
     at('Stop', { last_assistant_message: 'Which shape?\n- A: one hook\n- B: two hooks\n\nI lean A.' }),
@@ -1669,18 +1672,13 @@ test('an edit or a store write before the pull is held once with the brief; a pu
   assert.equal(at('PreToolUse', { tool_name: 'Edit', tool_input: {} }), '', 'pulled: nothing held');
 });
 
-test("a turn that ran shell commands without the pull ends once more with the brief; a subagent's pull counts for its parent", () => {
+test("a turn that ran shell commands without the pull is not held at the stop; a subagent's pull counts for its parent", () => {
   const at = (event: string, input: Record<string, unknown>) => hook(event, { session_id: 'sess-s', ...input });
   at('SessionStart', { source: 'startup' });
   at('UserPromptSubmit', { prompt: 'look around' });
   at('PostToolUse', { tool_name: 'Bash', tool_input: { command: 'ls' }, tool_response: { stdout: '' } });
-  const stop = JSON.parse(at('Stop', { last_assistant_message: 'done' })) as { decision: string; reason: string };
-  assert.equal(stop.decision, 'block');
-  assert.match(stop.reason, /^pjman: this stop was held once/);
-  assert.doesNotMatch(at('Stop', { last_assistant_message: 'done', stop_hook_active: true }), /"block"/);
-  // a turn that ran no shell command is never held
-  at('SessionStart', { source: 'resume' });
-  assert.doesNotMatch(at('Stop', { last_assistant_message: 'hi' }), /"block"/);
+  // held only for its name (the unnamed check), never for the pull
+  assert.doesNotMatch(at('Stop', { last_assistant_message: 'done' }), /pulled its brief|# pjman/);
   // the subagent pulls: the parent's next edit passes
   at('PostToolUse', {
     agent_id: 'sub-s',
@@ -1709,12 +1707,13 @@ test('the turn notice is said once, and again after a pull or a new run; it arms
   assert.equal(gate.hookSpecificOutput.permissionDecision, 'deny', 'the notice armed the gate again');
 });
 
-test('an unbound, unnamed session that ran shell commands unpulled is asked for both at the stop', () => {
+test('an unbound, unnamed session that ran shell commands unpulled is asked only for its name at the stop, never handed the brief', () => {
   const at = (event: string, input: Record<string, unknown> = {}) => hook(event, { session_id: 'sess-u', ...input });
   at('SessionStart', { source: 'startup' });
   at('UserPromptSubmit', { prompt: 'look around' });
   at('PostToolUse', { tool_name: 'Bash', tool_input: { command: 'ls' }, tool_response: { stdout: '' } });
   const stop = JSON.parse(at('Stop', { last_assistant_message: 'done' })) as { reason: string };
-  assert.match(stop.reason, /^pjman: this stop was held once because the session had not pulled its brief\./);
-  assert.match(stop.reason, /pjman session name sess-u/);
+  assert.match(stop.reason, /^pjman: this session is bound to no change and has no name/);
+  assert.ok(!/# pjman|pulled its brief/.test(stop.reason), stop.reason);
+  assert.ok(stop.reason.split('\n').length <= 3, 'a refusal fits in a few lines');
 });

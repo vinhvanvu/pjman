@@ -869,19 +869,19 @@ function pullRefusal(st, mainSid, cwd, env, tool) {
         env: { ...env, PJMAN_SESSION: `session:${mainSid}` },
       });
   if (pulled) Object.assign(st, { pulled: true, rulesDue: false, noticed: null });
-  const what = tool === 'Stop' ? 'stop' : tool === 'Bash' ? 'store write' : 'edit';
+  const what = tool === 'Bash' ? 'store write' : 'edit';
   const unread = st.bound && st.contextOf !== st.bound;
   const missing = [wasPulled ? null : 'pulled its brief', unread ? 'read the change it is bound to' : null]
     .filter(Boolean)
     .join(' nor ');
   const parts = [
-    `pjman: this ${what} was held once because the session had not ${missing}.${tool === 'Stop' ? '' : ' Retry it once you have read what follows.'}`,
+    `pjman: this ${what} was held once because the session had not ${missing}. Retry it once you have read what follows.`,
   ];
   if (pulled) parts.push(pulled.trimEnd());
   else if (!st.pulled) parts.push('Run `pjman brief` first.');
   if (unread)
     parts.push(
-      `Read the change this session is bound to before ${tool === 'Stop' ? 'ending' : 'writing'}: pjman context ${st.bound}`,
+      `Read the change this session is bound to before writing: pjman context ${st.bound}`,
     );
   return parts.join('\n\n');
 }
@@ -945,9 +945,9 @@ function restRefusal(r) {
   ].join('\n');
 }
 
-/** The questions a reply lays out for the person to choose on, outside code and quotes: a question with alternatives in it
- *  ("x or y?"), one followed by a list of options, one under an "open questions" line, or two or more questions put together.
- *  A lone question with no options (a fact only the person knows, "shall I go on?") is not a choice and is left alone. */
+/** The questions a reply lays out for the person to choose on, outside code and quotes: one followed by a list of options, or
+ *  one under an "open questions" line (decision stop-hook-noise/scope). A question with "or" in it and no list ("keep it or drop
+ *  it?") is an aside, and so is a question with no options ("shall I go on?"): both are left alone. */
 function choiceQuestions(text) {
   const lines = String(text ?? '').split('\n');
   const out = [];
@@ -988,12 +988,9 @@ function choiceQuestions(text) {
       if (isItem(l)) options += 1;
       else break;
     }
-    const alternatives = /\b(?:or|either|versus|vs\.?)\b/i.test(plain);
-    out.push({ text: plain, choice: alternatives || options >= 2 || underHeading });
+    if (options >= 2 || underHeading) out.push(plain);
   }
-  const questions = out.filter((q) => q.choice).map((q) => q.text);
-  if (questions.length) return questions;
-  return out.length >= 2 ? out.map((q) => q.text) : [];
+  return out;
 }
 
 /** Why the stop is refused when the reply asked the person to choose and nothing was recorded: the questions, and the way to record them. */
@@ -1355,7 +1352,6 @@ async function main() {
       st.decided = 0;
       st.asked = 0;
       st.tools = 0;
-      st.shelled = 0;
       const found = promptChange(prompt, { cwd, env });
       const parts = [];
       if (found?.hint) parts.push(found.hint);
@@ -1449,7 +1445,7 @@ async function main() {
         for (const m of command.matchAll(READ))
           if (own.bound && namesChange(m[1], own.bound)) patch.contextOf = own.bound;
         if (input.agent_id) patchState(mainSid, patch);
-        else Object.assign(st, patch, { shelled: (st.shelled ?? 0) + 1 });
+        else Object.assign(st, patch);
       }
       st.tools = (st.tools ?? 0) + 1; // the turn ran a tool: a session bound to nothing is named before it stops (Stop)
       // a decision written this turn answers the questions the reply may end on (Stop); the harness's own question prompt is a
@@ -1547,19 +1543,10 @@ async function main() {
       // or wrote nothing for the change, passes untouched; so does a subagent.
       // Questions become decisions (change:questions-become-decisions): a reply that asks the person to choose, or a turn that put a
       // question through the harness's prompt, while no decision was opened or added this turn, is sent back once to record them.
-      // the pull check at the stop (decision brief-on-disk/delivery): a turn that ran shell commands, which can write
-      // past the edit gate, ends once more with the brief when the session never pulled it; a turn that ran none passes
-      const pullAtStop =
-        EVENT === 'Stop' &&
-        !input.agent_id &&
-        !input.stop_hook_active &&
-        (st.shelled ?? 0) > 0 &&
-        pullDue(st) &&
-        !st.pullHeld;
-      if (pullAtStop) st.pullHeld = true;
-      const pullReason = pullAtStop ? pullRefusal(st, sid, cwd, env, 'Stop') : null;
+      // no pull check at the stop (decision stop-hook-noise/scope): the edit and store-write gate already holds an unpulled
+      // write, and a stop held for a read-only shell command showed the person the whole brief as an error
       if (EVENT === 'Stop' && !input.agent_id && (st.bound || st.mapDue) && !input.stop_hook_active) {
-        const reasons = pullReason ? [pullReason] : [];
+        const reasons = [];
         let r = null;
         if (st.mapDue) reasons.push(mapRefusal(st.mapDue));
         if (st.bound && (st.edited ?? 0) > 0) {
@@ -1594,23 +1581,15 @@ async function main() {
         const rec = tryPjman(['show', `session:${sid}`, '--json'], { cwd, json: true })?.data;
         if (rec && (rec.name || rec.kind)) st.named = rec.kind ?? true;
         else if (rec) {
-          const reason = [pullReason, unnamedRefusal(sid)].filter(Boolean).join('\n\n');
-          process.stdout.write(JSON.stringify({ decision: 'block', reason }));
+          process.stdout.write(JSON.stringify({ decision: 'block', reason: unnamedRefusal(sid) }));
           saveState(sid, st); // tools stays: the retry passes on stop_hook_active and resets it
           return;
         }
-      }
-      // the pull check alone, on a session no other check held
-      if (pullReason && !st.bound) {
-        process.stdout.write(JSON.stringify({ decision: 'block', reason: pullReason }));
-        saveState(sid, st);
-        return;
       }
       st.edited = 0;
       st.asked = 0;
       st.decided = 0;
       st.tools = 0;
-      st.shelled = 0;
       if (st.acted > 0) {
         const line = firstLine(input.last_assistant_message);
         if (line) tryPjman(['session', 'log', sid, line], { cwd, env });
