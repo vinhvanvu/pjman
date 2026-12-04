@@ -940,6 +940,7 @@ function choiceQuestions(text) {
   const out = [];
   let inCode = false;
   let underHeading = false;
+  let afterBlank = false;
   const isItem = (l) => /^\s*(?:[-*+•]|\d+[.)]|[a-z][.)])\s+\S/i.test(l);
   for (let i = 0; i < lines.length; i++) {
     const raw = lines[i];
@@ -949,7 +950,12 @@ function choiceQuestions(text) {
     }
     if (inCode) continue;
     const line = raw.trim();
-    if (!line) continue;
+    if (!line) {
+      afterBlank = true;
+      continue;
+    }
+    const blankBefore = afterBlank;
+    afterBlank = false;
     if (line.startsWith('>')) continue; // the person's words, quoted
     if (line.startsWith('#')) {
       underHeading = /open questions?/i.test(line);
@@ -959,13 +965,16 @@ function choiceQuestions(text) {
       underHeading = true;
       continue;
     }
-    if (underHeading && !isItem(raw)) underHeading = false;
+    // an open-questions section ends at a blank line followed by an unindented line that is not a list item
+    if (underHeading && blankBefore && !isItem(raw) && !/^\s/.test(raw)) underHeading = false;
     const plain = line
       .replace(/^[>*\-+•\d.)\s]+/, '')
       .replace(/\*\*/g, '')
       .trim();
     if (!/\?\s*$/.test(plain)) continue;
-    if (/^(?:shall|should|can|may|could) (?:I|we)\b|^(?:ok|okay|ready) to\b/i.test(plain)) continue; // asks for a go, not a choice
+    // asks for a go, not a choice: outside an open-questions section, with no alternatives in it
+    const goAsk = /^(?:shall|should|can|may|could) (?:I|we)\b|^(?:ok|okay|ready) to\b/i.test(plain);
+    if (goAsk && !underHeading && !/\b(?:or|which)\b/i.test(plain)) continue;
     let options = 0;
     for (let j = i + 1; j < lines.length && j <= i + 6; j++) {
       const l = lines[j];
@@ -988,7 +997,13 @@ function questionsRefusal(key, questions, asked) {
   const parts = [];
   if (questions.length) {
     parts.push(`pjman: this reply asks the person to choose and no decision was opened or added to this turn:`);
-    parts.push(questions.map((q) => `- ${short(q)}`).join('\n'));
+    parts.push(
+      questions
+        .slice(0, 3)
+        .map((q) => `- ${short(q)}`)
+        .concat(questions.length > 3 ? [`- and ${questions.length - 3} more`] : [])
+        .join('\n'),
+    );
   }
   if (asked)
     parts.push(

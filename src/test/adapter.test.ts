@@ -476,6 +476,28 @@ test('questions become decisions: a reply that asks the person to choose is sent
   );
   assert.match(reason, /- Who reviews it\?/);
   assert.ok(!/Anything else/.test(reason), 'the aside after the section is not a choice');
+  // inside the section a go-ask still counts, plain lines and wrapped items stay in it; a go-ask with alternatives is a choice
+  at('UserPromptSubmit', { prompt: 'go on' });
+  reason = refused(
+    at('Stop', {
+      last_assistant_message:
+        '## Open questions\n- Should we keep the cache?\n  It costs a read per turn.\nWho owns the dock?\n\nDone.',
+    }),
+    'open questions with plain lines and a wrapped item',
+  );
+  assert.match(reason, /- Should we keep the cache\?\n- Who owns the dock\?/);
+  at('UserPromptSubmit', { prompt: 'go on' });
+  reason = refused(
+    at('Stop', { last_assistant_message: 'Should we use Postgres or SQLite?\n- Postgres\n- SQLite' }),
+    'a go-ask with alternatives',
+  );
+  assert.match(reason, /- Should we use Postgres or SQLite\?/);
+  at('UserPromptSubmit', { prompt: 'go on' });
+  reason = refused(
+    at('Stop', { last_assistant_message: '**Open questions**\n1. A?\n2. B?\n3. C?\n4. D?\n5. E?' }),
+    'many questions',
+  );
+  assert.match(reason, /- C\?\n- and 2 more\n/);
   // a decision written this turn answers the questions: the stop passes
   at('UserPromptSubmit', { prompt: 'go on' });
   at('PostToolUse', {
