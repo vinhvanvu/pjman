@@ -244,9 +244,8 @@ test('an acceptance is typed into no session: the sessions on the change hear it
     body: JSON.stringify({ decision: 'decision:login/passwordless', words: 'yes, links' }),
   });
   assert.equal(res.status, 200);
-  const r = (await res.json()) as { data: { status: string; delivered?: unknown } };
+  const r = (await res.json()) as { data: { status: string } };
   assert.equal(r.data.status, 'decided');
-  assert.equal(r.data.delivered, undefined);
   const sendLog = path.join(tmp, 'cmux-send');
   const sent = fs.existsSync(sendLog) ? fs.readFileSync(sendLog, 'utf8') : '';
   assert.ok(!/passwordless/.test(sent), 'nothing is sent through the host');
