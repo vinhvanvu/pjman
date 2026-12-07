@@ -278,7 +278,7 @@ test('a decision is a thread: created at any size, added to later, accepted by a
   let rec = loadStore(store).byKey.get('decision:app/login/link-life')![0];
   assert.equal(rungsOf(rec).stale, true);
   assert.equal(decisionState(threadOf(rec.data)).options.find((o) => o.id === 'short')?.rejected, 'too tight');
-  // accepted from the dashboard: the recommended option, by the person; the status event wakes the sessions
+  // accepted from the dashboard: the recommended option, by the person; the sessions read it at their next prompt
   const d = decide(store, 'decision:login/link-life', { by: 'person:vinh', words: 'an hour it is' });
   assert.equal(d.status, 'decided');
   rec = loadStore(store).byKey.get('decision:app/login/link-life')![0];

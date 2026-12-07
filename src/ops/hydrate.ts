@@ -8,15 +8,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Store } from '../store/config.js';
-import {
-  eventsBySession,
-  follow,
-  lastSeq,
-  readEvents,
-  streamMemo,
-  tailEvents,
-  type StoreEvent,
-} from '../store/events.js';
+import { eventsBySession, lastSeq, readEvents, streamMemo, tailEvents, type StoreEvent } from '../store/events.js';
 import { eventKeysOf, findSession, loadStore, type Loaded, type Rec } from '../store/records.js';
 import { receiptLines } from '../model/receipt.js';
 import { LIVE_MINUTES } from '../model/scope.js';
@@ -202,31 +194,6 @@ export function notesFor(session: Rec, change: Rec | undefined, events: StoreEve
   return out;
 }
 
-/** Why an event wakes a session that is idle, or nothing: a decision on the change it is bound to set decided, or a note
- *  on that change or on the session itself, by anyone but the session (decision messages/module-asks-the-server). Every
- *  other event waits for the session's next prompt. */
-export function wakeOf(loaded: Loaded, session: Rec, e: StoreEvent): string | undefined {
-  if (e.session === session.key) return undefined;
-  const change = boundOf(loaded, session);
-  if (isNote(e)) {
-    if (eventKeysOf(session).includes(e.key)) return 'a note to this session';
-    if (change && live(loaded, e.key)?.key === change.key) return `a note on ${change.key}`;
-    return undefined;
-  }
-  if (
-    e.type === 'decision' &&
-    e.op === 'set' &&
-    e.fields?.includes('status') &&
-    change &&
-    changeOfDecision(loaded, e.key)?.key === change.key
-  ) {
-    const d = live(loaded, e.key);
-    if (d?.data.status === 'decided')
-      return `${d.key} decided${typeof d.data.decided_by === 'string' ? ` by ${d.data.decided_by}` : ''}`;
-  }
-  return undefined;
-}
-
 export interface Brief {
   session: string;
   /** full: the binding moved, the change's context whole; delta: what changed since the last brief; none: nothing to say. */
@@ -343,27 +310,6 @@ export function brief(store: Store, id: string, opts: { full?: boolean; now?: nu
 
 export function formatBriefSize(b: Pick<Brief, 'mode' | 'change' | 'size'>): string {
   return `${b.mode === 'full' ? 'full context' : b.change ? 'what changed' : 'notes'}${b.change ? ` on ${b.change}` : ''}: ${b.size.lines} line${b.size.lines === 1 ? '' : 's'}, ~${b.size.tokens} tokens`;
-}
-
-export interface Wake {
-  seq: number;
-  key: string;
-  why: string;
-}
-
-/** The events after `after` that wake the session, then each one as it lands while `follow` holds: what the adapter's
- *  waking module reads for the session's life. The store is read again only for an event that could wake it. */
-export function followWakes(store: Store, id: string, after: number, fn: (w: Wake) => void): () => void {
-  const sid = id.replace(/^session:/, '');
-  return follow(store, after, (e) => {
-    const maybe = isNote(e) || (e.type === 'decision' && e.op === 'set' && !!e.fields?.includes('status'));
-    if (!maybe) return;
-    const loaded = loadStore(store);
-    const session = findSession(loaded, sid);
-    if (!session) return;
-    const why = wakeOf(loaded, session, e);
-    if (why) fn({ seq: e.seq, key: e.key, why });
-  });
 }
 
 // --- the pull (change:brief-on-disk) ------------------------------------------------------------------------------

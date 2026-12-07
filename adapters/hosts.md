@@ -73,13 +73,9 @@ it does for a write; nothing is stored.
 
 ## Delivery
 
-An accepted decision reaches the sessions working its change, one voice per session. A session whose agent's harness adapter wakes it itself (Claude Code: the plugin's
-wake module submits a turn that the prompt hook briefs) hears it from there. Every other session on the change that
-runs in a host, has not ended and spoke inside the window is told through the host's `send`, wherever the acceptance
-came from (the dashboard, `pjman decision --accept`): one line naming the decision, the option and the person's words,
-and where to read on. The agents with a waking adapter are listed in `src/ops/host.ts` (`WAKING_AGENTS`); a
-harness adapter that gains a wake module adds its agent there. The decision's result lists each delivery and whether
-the host took it.
+Nothing is typed into a session on a store write: an accepted decision, a note or a Trail's move reaches the sessions
+working its change at their next prompt, through the brief. A session is prompted only by the person
+(decision decided-notice-reaches-strangers/remove-or-keep). `pjman host send` stays, for a person who asks for it.
 
 ## The follow window
 

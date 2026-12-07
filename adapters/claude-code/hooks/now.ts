@@ -2,8 +2,8 @@
 // call, before it runs, is told to the running dashboard in a few words ("Reading src/a.ts", "Running the tests") and
 // the call goes on at once: the post is never awaited, so a call costs nothing it would feel, and a dashboard that is
 // down costs a failed fetch. The server holds the latest action in memory only (POST /now); nothing reaches the store.
-// The session's end clears it (clearNow). The dashboard's address is ~/.pjman/serve.json, read again at most every 30 seconds.
-// A plugin has one hooks module: wake.ts registers these beside its own (registerNow).
+// The session's end clears it. The dashboard's address is ~/.pjman/serve.json, read again at most every 30 seconds.
+// This is the plugin's one hooks module; it never submits a turn into the session.
 import type { EngineInterface, Register, ToolCallInput } from 'claude-code';
 
 const ADDRESS_MS = 30_000;
@@ -89,14 +89,16 @@ async function tell($: EngineInterface, text: string | undefined, tool?: string)
   }
 }
 
-export const registerNow: Register = (on) => {
+export const register: Register = (on) => {
   on('tool.call', ($, e, next) => {
     void tell($, actionWords(e as ToolCallInput & Record<string, unknown>), e.tool);
     return next(e);
   });
-};
 
-/** The session ended: nothing is being done in it now (wake.ts's session.end calls it). */
-export function clearNow($: EngineInterface): Promise<void> {
-  return tell($, undefined);
-}
+  // the session ended: nothing is being done in it now
+  on('session.end', async ($, e, next) => {
+    const ended = await next(e);
+    void tell($, undefined);
+    return ended;
+  });
+};

@@ -41,12 +41,10 @@
     "typescript/consistent-return": "off",
     // a field read from the tool's own JSON keeps its name
     "eslint/no-underscore-dangle": "off",
-    // the waking module's loop ends when another task moves its generation, which the rule cannot see
+    // a polling loop ends when a callback sets its flag, which the rule cannot see
     "eslint/no-unmodified-loop-condition": "off"
   },
-  // the waking module is typed by the harness's own declarations (adapters/claude-code/tsconfig.json extends them),
-  // which exist only where the harness generated them
-  "ignorePatterns": ["dist", "node_modules", "ui", "adapters/claude-code/hooks/wake.ts"],
+  "ignorePatterns": ["dist", "node_modules", "ui"],
   "overrides": [
     {
       "files": ["src/test/**/*.ts"],

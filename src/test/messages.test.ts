@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { before, test } from 'node:test';
 import { init } from '../cli/init.js';
 import { newRecord } from '../ops/new.js';
@@ -11,27 +10,17 @@ import { note, notesOf } from '../ops/note.js';
 import { sessionBind } from '../ops/session.js';
 import { findStore, type Store } from '../store/config.js';
 import { readEvents, rebuildEvents } from '../store/events.js';
-import { brief, wakeOf } from '../ops/hydrate.js';
+import { brief } from '../ops/hydrate.js';
 import { findSession, loadStore, resolve } from '../store/records.js';
 import { receiptLines } from '../model/receipt.js';
 import { validate } from '../model/validate.js';
-import { accept, change, decisionRec, next } from './shape.js';
-import { decision as writeDecision } from '../ops/decision.js';
+import { change, decisionRec } from './shape.js';
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const BIN = path.resolve(here, '..', '..', 'bin', 'pjman.js');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pjman-messages-'));
 const dir = path.join(tmp, 'web');
 let store: Store;
 
 const session = (id: string) => findSession(loadStore(store), id)!;
-const wakes = (id: string, since: number) => {
-  const loaded = loadStore(store);
-  return readEvents(store, since)
-    .map((e) => wakeOf(loaded, findSession(loaded, id)!, e))
-    .filter(Boolean);
-};
-
 before(() => {
   delete process.env.PJMAN_SESSION;
   delete process.env.PJMAN_WRITER;
@@ -108,60 +97,9 @@ test('an unbound session is still given a note addressed to it, and its watermar
   assert.equal(brief(store, 'idle').mode, 'full');
 });
 
-test('what wakes a session: a decision on its bound change decided, a note on that change or to it, by anyone but itself', () => {
-  const from = readEvents(store).at(-1)!.seq;
-  writeDecision(store, 'decision:auth/tokens', { entries: [{ type: 'comment', text: 'd2' }] }); // not a decision being decided
-  accept(store, 'decision:billing/cards', 'person:tester', '2026-10-29'); // another change
-  next(store, 'change:auth', 'n', {}); // an ordinary write
-  note(store, 'change:billing', 'for billing'); // a note elsewhere
-  note(store, 'session:me', 'mine', { session: 'session:me' }); // its own
-  assert.deepEqual(wakes('me', from), []);
-  accept(store, 'decision:auth/tokens', 'person:tester', '2026-10-29');
-  note(store, 'change:auth', 'go');
-  note(store, 'session:me', 'and you', { session: 'session:peer' });
-  assert.deepEqual(wakes('me', from), [
-    'decision:web/auth/tokens decided by person:tester',
-    'a note on change:web/auth',
-    'a note to this session',
-  ]);
-  // the other session bound to billing is woken by billing's
-  assert.deepEqual(wakes('idle', from), [
-    'decision:web/billing/cards decided by person:tester',
-    'a note on change:web/billing',
-  ]);
-});
-
 test('the events rebuilt from history keep a note a note', () => {
   const before = readEvents(store).filter((e) => e.fields?.includes('notes')).length;
   rebuildEvents(store);
   const after = readEvents(store).filter((e) => e.op === 'log' && e.fields?.includes('notes')).length;
   assert.equal(after, before);
-});
-
-test('pjman wakes --follow prints a line for each wake as it lands, and nothing for the rest', async () => {
-  const env = { ...process.env, PJMAN_SESSION: '', PJMAN_WRITER: '' };
-  const child = spawn(process.execPath, [BIN, 'wakes', '--session', 'me', '--follow', '--json'], {
-    cwd: dir,
-    env,
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  let out = '';
-  child.stdout.on('data', (d) => (out += d));
-  try {
-    await new Promise((r) => setTimeout(r, 600));
-    execFileSync(process.execPath, [BIN, 'step', 'change:auth', 'add', 'quiet'], { cwd: dir, env });
-    execFileSync(process.execPath, [BIN, 'note', 'change:auth', 'wake up'], { cwd: dir, env });
-    const deadline = Date.now() + 5000;
-    while (!out.includes('\n') && Date.now() < deadline) await new Promise((r) => setTimeout(r, 100));
-    const lines = out
-      .trim()
-      .split('\n')
-      .map((l) => JSON.parse(l) as { why: string; key: string });
-    assert.deepEqual(
-      lines.map((l) => l.why),
-      ['a note on change:auth'],
-    ); // the command names records as the context does inside the product
-  } finally {
-    child.kill();
-  }
 });

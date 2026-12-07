@@ -92,7 +92,7 @@ import {
   sessionProject,
   sessionName,
 } from '../ops/session.js';
-import { brief, pull, pullCheck, followWakes, formatBriefSize, type Wake } from '../ops/hydrate.js';
+import { brief, pull, pullCheck, formatBriefSize } from '../ops/hydrate.js';
 import { note } from '../ops/note.js';
 import { envelope } from '../ops/write.js';
 import { fmt } from '../ops/fmt.js';
@@ -827,24 +827,6 @@ function dispatch(v: Parsed['values'], pos: Parsed['positionals'], cmd: string, 
         { writer: v.writer, session: v.session },
       );
       out(`noted on ${r.key}${r.commit ? ` (committed ${r.commit}; pjman undo ${r.commit} takes it back)` : ''}`);
-      return 0;
-    }
-    case 'wakes': {
-      if (!v.session) throw usageError('usage: pjman wakes --session <id> [--since <seq>] [--follow] [--json]');
-      const store = scoped(requireStore(cwd, v.store));
-      const tail = lastSeq(store);
-      const print = (w: Wake) => out(v.json ? JSON.stringify(w) : `#${w.seq} ${w.why}`);
-      if (!v.follow) {
-        const close = followWakes(store, v.session, v.since !== undefined ? Number(v.since) : 0, print);
-        close();
-        return 0;
-      }
-      followWakes(store, v.session, v.since !== undefined ? Number(v.since) : tail, print);
-      // a follower outlives nothing: once the process that started it is gone, it goes too
-      const parent = process.ppid;
-      setInterval(() => {
-        if (process.ppid !== parent) process.exit(0);
-      }, 5000);
       return 0;
     }
     case 'validate': {
@@ -1991,7 +1973,7 @@ function dispatch(v: Parsed['values'], pos: Parsed['positionals'], cmd: string, 
           `a server is already running at ${running.url} (pid ${running.pid}); pass --port to start another`,
         );
       // the dashboard writes as the person, never as the session whose shell happened to start it: a write credited to
-      // that session would not wake it, and its receipt would claim the person's act
+      // that session would be left out of its own brief, and its receipt would claim the person's act
       delete process.env.PJMAN_SESSION;
       delete process.env.PJMAN_WRITER;
       startServer(store, {
