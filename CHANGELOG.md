@@ -2,6 +2,12 @@
 
 Every release, derived from the record: one line per change shipped, in the words the change was written in.
 
+## 0.14.1 — 2026-12-07
+
+### Fixed
+
+- **Quiet stop refusals**: A held stop says in a line or two what is missing, and holds only for what the record truly lacks (change:stop-hook-noise)
+
 ## 0.14.0 — 2026-12-03
 
 ### Changed

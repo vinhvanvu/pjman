@@ -1,6 +1,6 @@
 {
   "name": "@vinhvanvu/pjman",
-  "version": "0.14.0",
+  "version": "0.14.1",
   "description": "pjman is a CLI for coding agents. It records your product's changes, decisions and sources against a map of its features, so each session starts with the history of the part it is working on. Under the hood, it's Markdown files in a local git repository.",
   "keywords": [
     "context-graph",
