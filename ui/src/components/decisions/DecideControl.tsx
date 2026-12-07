@@ -1,8 +1,8 @@
 // Deciding in place (change:decide-in-place, decision accept-holds-then-writes): one control wherever a proposed
 // decision shows its text. A first click turns Accept into Confirm where it stands, with a way to back out; only the
-// second click calls `onConfirm` (the caller's POST /decide), and that write is what wakes the sessions bound to the
-// change. Unconfirmed, it falls back after a few seconds, or when a mouse leaves it. With `reopen` the same control sets
-// a decided decision back to proposed, which wakes nobody. It sits inside rows and cards that are buttons or links
+// second click calls `onConfirm` (the caller's POST /decide), and the sessions bound to the change read it at their next
+// prompt. Unconfirmed, it falls back after a few seconds, or when a mouse leaves it. With `reopen` the same control sets
+// a decided decision back to proposed, It sits inside rows and cards that are buttons or links
 // themselves, so its clicks go nowhere else. The caller leaves it out on a page held at a past moment.
 import { cn } from 'cn';
 import { Check, X } from 'lucide-react';

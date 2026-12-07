@@ -139,7 +139,7 @@ export function gatesPast(before: TrailState | undefined, after: TrailState, thr
 export const pastLine = (past: string[]): string =>
   `its branch was merged, and the ${past.join(', ')} gate${past.length === 1 ? ' was' : 's were'} not passed when last read: a merge made on GitHub does not wait for the Trail's gates, one made on Entire does`;
 
-/** What moved on a Trail between two reads, in a person's words: what a waiting session is woken for. `through`: the
+/** What moved on a Trail between two reads, in a person's words: what a waiting session is told at its next prompt. `through`: the
  *  merge was made through the Trail by the command that reads it now. */
 export function trailMoves(before: TrailState | undefined, after: TrailState, through = false): string[] {
   const out: string[] = [];

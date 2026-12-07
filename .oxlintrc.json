@@ -46,7 +46,7 @@
   },
   // the waking module is typed by the harness's own declarations (adapters/claude-code/tsconfig.json extends them),
   // which exist only where the harness generated them
-  "ignorePatterns": ["dist", "node_modules", "ui", "adapters/claude-code/hooks/wake.ts"],
+  "ignorePatterns": ["dist", "node_modules", "ui"],
   "overrides": [
     {
       "files": ["src/test/**/*.ts"],

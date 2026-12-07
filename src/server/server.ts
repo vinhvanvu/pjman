@@ -48,7 +48,7 @@ export interface ServeOpts {
   register?: boolean;
   /** The pjman script this server runs to follow Entire (change:trail-lifecycle): for each registered project that
    *  opted in and has a change waiting on its Trail, `pjman sync entire --wake` on a timer, so an approval, a finding
-   *  or a merge on Entire reaches the record and wakes the waiting session. Unset (tests, an embedded server), nothing
+   *  or a merge on Entire reaches the record, read by the waiting session at its next prompt. Unset (tests, an embedded server), nothing
    *  is followed. */
   followEntire?: string;
 }

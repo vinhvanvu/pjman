@@ -179,8 +179,8 @@ export interface EntireSyncOpts {
   writer?: string;
   /** How Entire is reached (tests pass a fake binary). */
   entire?: EntireOpts;
-  /** Write a note on a change when its Trail moved (a gate passed or failed, a finding, a merge), which wakes the
-   *  session waiting on it. The dashboard's follower passes it; a session's own sync does not wake itself. */
+  /** Write a note on a change when its Trail moved (a gate passed or failed, a finding, a merge), which the session
+   *  working it reads at its next prompt. The dashboard's follower passes it; a session's own sync does not. */
   wake?: boolean;
   /** The one change whose Trail this run may start, pushing its branch. */
   start?: string;
@@ -449,7 +449,7 @@ export function syncEntire(store: Store, opts: EntireSyncOpts = {}): EntireSyncR
         create: start === rec.key,
         whyNot: start === rec.key ? (reason) => (startWhyNot = reason) : undefined,
       });
-      // the session waiting on the Trail is woken in the same step as the move is recorded
+      // the note for the session waiting on the Trail is written in the same step as the move is recorded
       // (a merge that may have gone past gates is already a note, written by the reconcile whoever ran it)
       const noted = t?.noted;
       const moved = (t?.moved ?? []).filter((m) => m !== noted);

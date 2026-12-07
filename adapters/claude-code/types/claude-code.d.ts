@@ -1,4 +1,4 @@
-// The part of Claude Code's hooks API that wake.ts and now.ts use, so lint and the editor resolve 'claude-code' on any
+// The part of Claude Code's hooks API that now.ts uses, so lint and the editor resolve 'claude-code' on any
 // checkout. Claude Code writes the full declarations into .claude-plugin/types/ only when it loads this folder as a
 // plugin (--plugin-dir); they are not committed. Shapes follow Claude Code 2.1.322; `claude plugin validate
 // adapters/claude-code` checks the modules against the engine itself.

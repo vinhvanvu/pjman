@@ -228,7 +228,7 @@ test('POST /launch opens a session for a change on the host this machine runs; t
   );
 });
 
-test('an acceptance is delivered through the host to the sessions on the change whose agent has no waking adapter; a Claude Code session hears it from its wake module instead', async () => {
+test('an acceptance is typed into no session: the sessions on the change hear it at their next prompt', async () => {
   // a Codex session in cmux on the change, beside the Claude Code one already there (in-host, bound to nothing yet)
   sessionStart(store, 'codex-in-host', {
     agent: 'agent:codex',
@@ -244,15 +244,10 @@ test('an acceptance is delivered through the host to the sessions on the change 
     body: JSON.stringify({ decision: 'decision:login/passwordless', words: 'yes, links' }),
   });
   assert.equal(res.status, 200);
-  const r = (await res.json()) as {
-    data: { status: string; delivered?: { session: string; host: string; ok: boolean }[] };
-  };
+  const r = (await res.json()) as { data: { status: string; delivered?: unknown } };
   assert.equal(r.data.status, 'decided');
-  assert.deepEqual(r.data.delivered, [{ session: 'session:codex-in-host', host: 'cmux', ok: true }]);
-  const sent = fs.readFileSync(path.join(tmp, 'cmux-send'), 'utf8');
-  assert.match(
-    sent,
-    /^sent send --workspace workspace:2 --surface surface:2 -- pjman: decision:[^ ]*login\/passwordless decided by person:\S+: it — yes, links\. Read pjman context change:[^ ]*login and act on it as the record now says\.$/m,
-  );
-  assert.ok(!/workspace:1/.test(sent), 'the Claude Code session is left to its wake module');
+  assert.equal(r.data.delivered, undefined);
+  const sendLog = path.join(tmp, 'cmux-send');
+  const sent = fs.existsSync(sendLog) ? fs.readFileSync(sendLog, 'utf8') : '';
+  assert.ok(!/passwordless/.test(sent), 'nothing is sent through the host');
 });
