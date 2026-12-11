@@ -2,6 +2,12 @@
 
 Every release, derived from the record: one line per change shipped, in the words the change was written in.
 
+## 0.14.2 — 2026-12-11
+
+### Fixed
+
+- **No session prompting**: pjman never prompts a session on its own: no wake turns, no host-typed acceptances (change:decided-notice-reaches-strangers)
+
 ## 0.14.1 — 2026-12-07
 
 ### Fixed
